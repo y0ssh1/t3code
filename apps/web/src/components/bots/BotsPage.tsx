@@ -25,7 +25,7 @@ import {
   FolderGit2Icon,
   MailIcon,
   MessageSquareIcon,
-  NotebookPenIcon,
+  BookOpenIcon,
   PlusIcon,
   RefreshCwIcon,
   RadioIcon,
@@ -49,7 +49,6 @@ import { scheduledTaskDefaultModel } from "../settings/scheduledTasksSettings.lo
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { SidebarInset } from "../ui/sidebar";
-import { Textarea } from "../ui/textarea";
 import { toastManager } from "../ui/toast";
 import { Badge } from "../ui/badge";
 import { SlackInbox } from "./SlackInbox";
@@ -156,7 +155,8 @@ function BotLibrary({
   const profiles = library.data?.profiles ?? [];
   const active = profiles.filter((bot) => !bot.archived);
   const archived = profiles.filter((bot) => bot.archived);
-  const bot = botId ? active.find((entry) => entry.id === botId) : active[0];
+  const selected = profiles.find((entry) => entry.id === botId);
+  const bot = botId ? selected : active[0];
   const select = (id?: string) =>
     void navigate({
       to: "/bots",
@@ -293,7 +293,13 @@ function BotLibrary({
                   </summary>
                   {archived.map((b) => (
                     <div key={b.id} className="mt-2 flex items-center justify-between gap-1">
-                      <span className="truncate">{b.name}</span>
+                      <button
+                        type="button"
+                        className="truncate text-left hover:text-foreground hover:underline"
+                        onClick={() => setEditor(b)}
+                      >
+                        {b.name}
+                      </button>
                       <Button
                         size="xs"
                         variant="ghost"
@@ -307,7 +313,26 @@ function BotLibrary({
                 </details>
               )}
             </nav>
-            {bot ? (
+            {bot?.archived ? (
+              <div className="min-w-0 space-y-3 py-8 text-center text-sm">
+                <h2 className="text-lg font-semibold wrap-anywhere">{bot.name}</h2>
+                <p className="text-muted-foreground">
+                  <T>Bot archived</T>
+                </p>
+                <div className="flex flex-wrap justify-center gap-2">
+                  <Button size="sm" variant="outline" onClick={() => setEditor(bot)}>
+                    <T>Bot context</T>
+                  </Button>
+                  <Button
+                    size="sm"
+                    disabled={saving}
+                    onClick={() => void save({ type: "archive", botId: bot.id, archived: false })}
+                  >
+                    <T>Restore</T>
+                  </Button>
+                </div>
+              </div>
+            ) : bot ? (
               <BotDetail
                 supportsSlackApps={supportsSlackApps}
                 key={bot.id}
@@ -325,7 +350,7 @@ function BotLibrary({
                 <p>
                   {active.length
                     ? gt`Select a bot.`
-                    : gt`Give a bot a purpose and a source. Each request gets its own thread.`}
+                    : gt`Choose what to watch. Open a T3 thread when you want to follow up.`}
                 </p>
                 {!active.length && (
                   <Button onClick={() => setEditor("new")}>
@@ -401,7 +426,6 @@ function BotDetail({
   const [selection, setSelection] = useState<ModelSelection | null>(null);
   const model =
     bot.slack?.modelSelection ?? selection ?? scheduledTaskDefaultModel(settings, project, entries);
-  const [request, setRequest] = useState("");
   const [busy, setBusy] = useState(false);
   const disabled = !allowed || busy || !model;
   const openThread = async (
@@ -418,8 +442,7 @@ function BotDetail({
         ? gt`Review only the linked Slack conversation, including replies. Explain what still needs my attention and suggest the next step. Do not send a message or change anything.`
         : item
           ? gt`Review this issue and its comments. Report changes, the review date, open questions and proposed next steps here. Do not post or make changes.`
-          : request.trim() ||
-            gt`Check this bot's sources for new information. Report what needs attention and suggest next steps here. Do not send or change anything.`;
+          : gt`Check this bot's sources for new information. Report what needs attention and suggest next steps here. Do not send or change anything.`;
     const result = await open({
       environmentId,
       input: {
@@ -475,8 +498,8 @@ function BotDetail({
               />
             )}
             <Button size="sm" variant="outline" disabled={busy} onClick={edit}>
-              <NotebookPenIcon />
-              <T>Purpose and memory</T>
+              <BookOpenIcon />
+              <T>Bot context</T>
             </Button>
           </div>
         </div>
@@ -498,65 +521,54 @@ function BotDetail({
             }}
           />
         ) : (
-          <>
-            <Textarea
-              value={request}
-              rows={2}
-              maxLength={5000}
-              aria-label={gt`New request`}
-              onChange={(event) => setRequest(event.target.value)}
-              placeholder={gt`What should I check in a new thread?`}
-            />
-            <div className="flex flex-wrap items-center gap-2">
-              {model ? (
-                <ProviderModelPicker
-                  environmentId={environmentId}
-                  disabled={busy}
-                  activeInstanceId={model.instanceId}
-                  model={model.model}
-                  lockedProvider={null}
-                  instanceEntries={entries}
-                  modelOptionsByInstance={getCustomModelOptionsByInstance(
-                    settings,
-                    providers,
-                    model.instanceId,
-                    model.model,
-                  )}
-                  isComposerOwned={false}
-                  onInstanceModelChange={(instance, slug) =>
-                    setSelection(createModelSelection(instance, slug))
-                  }
-                />
-              ) : (
-                <span className="text-xs text-muted-foreground">
-                  {bot.gmail ? gt`Connect Codex to use Gmail.` : gt`Connect a provider to start.`}
-                </span>
-              )}
-              <div className="ml-auto flex flex-wrap gap-2">
-                {!request.trim() && (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={disabled}
-                    onClick={() => void openThread(false)}
-                  >
-                    <PlusIcon />
-                    <T>Empty thread</T>
-                  </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {model ? (
+              <ProviderModelPicker
+                environmentId={environmentId}
+                disabled={busy}
+                activeInstanceId={model.instanceId}
+                model={model.model}
+                lockedProvider={null}
+                instanceEntries={entries}
+                modelOptionsByInstance={getCustomModelOptionsByInstance(
+                  settings,
+                  providers,
+                  model.instanceId,
+                  model.model,
                 )}
-                <Button size="sm" disabled={disabled} onClick={() => void openThread(true)}>
-                  {busy
-                    ? gt`Opening…`
-                    : request.trim()
-                      ? gt`Start request`
-                      : bot.gmail
-                        ? gt`Check mail`
-                        : gt`Check updates`}
+                isComposerOwned={false}
+                onInstanceModelChange={(instance, slug) =>
+                  setSelection(createModelSelection(instance, slug))
+                }
+              />
+            ) : (
+              <span className="text-xs text-muted-foreground">
+                {bot.gmail ? gt`Connect Codex to use Gmail.` : gt`Connect a provider to start.`}
+              </span>
+            )}
+            <div className="ml-auto flex flex-wrap gap-2">
+              {(bot.gmail || bot.githubProject) && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={disabled}
+                  onClick={() => void openThread(true)}
+                >
+                  {bot.gmail ? gt`Check mail once` : gt`Check project once`}
                   <ArrowUpRightIcon />
                 </Button>
-              </div>
+              )}
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={disabled}
+                onClick={() => void openThread(false)}
+              >
+                <MessageSquareIcon />
+                <T>Ask bot</T>
+              </Button>
             </div>
-          </>
+          </div>
         )}
       </section>
       {bot.githubProject && (
