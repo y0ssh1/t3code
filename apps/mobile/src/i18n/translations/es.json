@@ -5406,6 +5406,10 @@
       }
     ]
   ],
+  "cf034b36c63b1bd6": "Se comprobó la configuración del bot",
+  "d359dbb873cb222e": "Se intentó comprobar la configuración del bot",
+  "3e5ead4a9b6d12fd": "Se actualizó la configuración del bot",
+  "62b05cafcd250f4b": "Se intentó actualizar la configuración del bot",
   "24d1642190d85f57": [
     [
       "count",

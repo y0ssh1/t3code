@@ -13,6 +13,18 @@ The selected addresses guide the model. It retains access to its connected tools
 
 Bot settings and thread references are saved on the selected server. Other clients with permission to operate its threads can read them. The model receives the selected purpose, notes and source identifiers when you run a request.
 
+## Create a bot from a conversation
+
+Start a thread on the Personal server that has your connections. If your agent supports T3's built-in MCP tools, you can ask it to set up a bot in plain language.
+
+> Create a bot named Orders for orders@example.com and invoices@example.com. Its job is to flag missing receipts. Leave it idle until I ask for a check.
+
+The agent can look up connected addresses, create the bot, list bots, and archive or restore one by name. Open **Bots** on the same server to check the sources and start a request. The list shown to the agent omits other bots' addresses, notes and threads. Looking up connected Gmail accounts separately puts the available addresses and labels in the setup conversation.
+
+The host of the thread determines which tools are available. Opening a thread hosted on the standard server in Personal leaves it on the standard server. External MCP clients cannot call the bot tools.
+
+Creating a Slack watch starts monitoring immediately. Watches created in chat default to **Manual only**. You can request automatic reviews with a limit of 6, 12 or 24 attempts per 24 hours. Archiving a bot keeps its threads and stops monitoring. Restoring it can resume monitoring.
+
 ## Use the same conversations in another T3 Code app
 
 In the app that hosts the threads, open **Settings → Sharing & access**, select the environment, and choose **Create link**. Choose permissions for what you want to do on the connecting device.
@@ -44,7 +56,7 @@ While the server is awake, the bot searches Slack about once a minute. Searches 
 
 ### Control model usage
 
-- **Automatic AI reviews** sets a limit per bot of 6, 12 (default) or 24 attempts in a rolling 24 hours. At most four automatic reviews run in any hour. Failed attempts count. Pausing, changing limits and restarting leave the count intact.
+- **Automatic AI reviews** sets a limit per bot of 6, 12 or 24 attempts in a rolling 24 hours. The **Watch Slack** form defaults to 12. At most four automatic reviews run in any hour. Failed attempts count. Pausing, changing limits and restarting leave the count intact.
 - DMs, mentions, replies to open mentions and messages with common urgency cues take priority. Priority reviews wait at least five minutes after the last review. Other messages are grouped for about 15 minutes. Each batch covers up to 16 conversations from the same bot.
 - Choose **Manual only** to collect messages without running the model in the background. Expand **Waiting for review** to open the next batch’s Slack links directly. **Review now with AI** runs one batch outside the automatic limit. Even a manual review skips the model if nothing needs review.
 - The bot keeps references to waiting posts on your server. It checks the original conversation again before reviewing a deferred post, so you can answer it yourself. The model receives excerpts, related replies, your bot’s purpose and notes, and any previous suggestion. The token count sums input (including cached input) and output reported by Codex for this bot’s automatic and manual reviews over the past 24 hours. Separate investigations have their own usage.

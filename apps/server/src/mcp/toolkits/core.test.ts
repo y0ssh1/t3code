@@ -27,11 +27,13 @@ import * as Effect from "effect/Effect";
 import { FetchHttpClient } from "effect/http";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { McpSchema, McpServer } from "effect/ai";
 
 import * as McpToolkitSupport from "../../../testkit/McpToolkitSupport.ts";
 import * as AssetSigner from "../../assets/AssetSigner.ts";
+import { PersonalBots } from "../../bots/PersonalBots.ts";
 import * as EventSink from "../../orchestration-v2/EventSink.ts";
 import {
   OrchestratorCommandRejectedError,
@@ -239,6 +241,105 @@ it.effect("checks capability through the production registration", () =>
       layerThreadServer({ seedThreads: [McpToolAccessTestkit.liveThreadShell(threadId)] }),
     ),
   ),
+);
+
+it.effect(
+  "keeps personal bot tools inside live threads and other bots' notes out of the list",
+  () => {
+    const changed: Array<unknown> = [];
+    const gmail = {
+      instanceId: ProviderInstanceId.make("codex"),
+      accounts: ["orders@example.com", "billing@example.com"],
+    } as const;
+    const service = Layer.succeed(
+      PersonalBots,
+      PersonalBots.of({
+        list: () =>
+          Effect.succeed({
+            profiles: [
+              {
+                id: "orders",
+                name: "Orders",
+                gmail,
+                memory: "Private",
+                purpose: "Invoices",
+                workspaceRoot: "/private",
+              },
+            ],
+            threads: [],
+          }),
+        change: (input) =>
+          Effect.sync(() => {
+            changed.push(input);
+            return { botId: "orders" };
+          }),
+        gmailAccounts: () => Effect.die("unexpected account lookup"),
+        slack: () => Stream.empty,
+        project: () => Effect.die("unexpected project lookup"),
+        open: () => Effect.die("unexpected thread launch"),
+        checkSchedule: () => Effect.die("unexpected schedule"),
+      }),
+    );
+    return Effect.gen(function* () {
+      const server = yield* McpServer.McpServer;
+      const call = (name: string, args: Record<string, unknown>, invocation = scope) =>
+        server
+          .callTool({ name, arguments: args })
+          .pipe(
+            Effect.provideService(McpInvocationContext.McpInvocationContext, invocation),
+            Effect.provideService(McpSchema.McpServerClient, client),
+          );
+      const create = { name: "Orders", gmail };
+      for (const [name, args] of [
+        ["t3_bot_create", create],
+        ["t3_bot_archive", { botId: "orders", archived: true }],
+        ["t3_bot_list", {}],
+        ["t3_bot_gmail_accounts", {}],
+      ] as const) {
+        expect(yield* call(name, args, clientScope("full-access")).pipe(Effect.flip)).toMatchObject(
+          {
+            _tag: "InvalidParams",
+            message: `Tool '${name}' not found`,
+          },
+        );
+      }
+      expect(
+        declaredFailure(
+          yield* call("t3_bot_create", create, { ...scope, capabilities: new Set<never>() }),
+        ),
+      ).toMatchObject({ code: "capability_denied" });
+      expect(
+        declaredFailure(
+          yield* call("t3_bot_create", create, {
+            ...scope,
+            thread: { ...scope.thread!, providerInstanceId: ProviderInstanceId.make("stale") },
+          }),
+        ),
+      ).toMatchObject({ code: "parent_not_active" });
+      expect(changed).toEqual([]);
+      expect((yield* call("t3_bot_create", create)).structuredContent).toEqual({ botId: "orders" });
+      expect(changed).toEqual([{ type: "create", ...create }]);
+      expect((yield* call("t3_bot_list", {})).structuredContent).toEqual({
+        bots: [
+          {
+            botId: "orders",
+            name: "Orders",
+            archived: false,
+            gmailAccountCount: 2,
+            hasGitHubProject: false,
+            hasSlack: false,
+          },
+        ],
+      });
+    }).pipe(
+      Effect.provide(
+        McpHttpServer.layerBotToolkit.pipe(
+          Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+          Layer.provide([service, McpToolAccessTestkit.liveThreadsLayer]),
+        ),
+      ),
+    );
+  },
 );
 
 it("bounds public command rejections and redacts internal dispatch causes", () => {
