@@ -1,6 +1,13 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { BotError, type BotProjectItem, ProjectId, ThreadId } from "@t3tools/contracts";
+import {
+  BotError,
+  BotGmailAddresses,
+  type BotProjectItem,
+  ProjectId,
+  ProviderInstanceId,
+  ThreadId,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -63,6 +70,33 @@ describe("Bot scope", () => {
           yield* store.save({ profiles: [replacement], threads: [thread] });
           assert.equal((yield* start().pipe(Effect.flip)).reason, "scope");
         }
+        const instanceId = ProviderInstanceId.make("work");
+        const selected = {
+          id: mail.id,
+          name: mail.name,
+          gmail: { accounts: [mail.gmail, "billing@example.com"], instanceId },
+        } as const;
+        const bound = { ...thread, revision: BotStore.scopeRevision(selected) };
+        yield* store.save({ profiles: [selected, other], threads: [bound] });
+        const context = BotStore.botContext(
+          yield* store.binding(thread.threadId, thread.projectId, instanceId),
+        );
+        for (const address of selected.gmail.accounts) assert.include(context, address);
+        for (const unrelated of [other.gmail, other.memory, mail.gmailLinkId])
+          assert.notInclude(context, unrelated);
+        const wrongProvider = yield* store
+          .binding(thread.threadId, thread.projectId, ProviderInstanceId.make("other"))
+          .pipe(Effect.flip);
+        assert.equal(wrongProvider.reason, "scope");
+        yield* store.save({
+          profiles: [{ ...selected, gmail: { accounts: [mail.gmail, other.gmail], instanceId } }],
+          threads: [bound],
+        });
+        assert.equal((yield* start().pipe(Effect.flip)).reason, "scope");
+        const valid = Schema.is(BotGmailAddresses);
+        assert.isFalse(valid([]));
+        assert.isFalse(valid([mail.gmail, mail.gmail.toUpperCase()]));
+        assert.isFalse(valid([mail.gmail, "oops"]));
         yield* store.save({ profiles: [mail, mail], threads: [thread] });
         assert.equal((yield* start().pipe(Effect.flip)).reason, "configuration");
         const fs = yield* FileSystem.FileSystem;

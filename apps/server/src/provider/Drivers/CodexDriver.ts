@@ -76,6 +76,7 @@ import {
 } from "./CodexHomeLayout.ts";
 import { makeManagedCodexProvider } from "./CodexManagedProvider.ts";
 import { makeCodexCliAuth } from "../CodexCliAuth.ts";
+import * as CodexApps from "../CodexApps.ts";
 import * as CodexSlack from "../CodexSlack.ts";
 import { codexUsageReader } from "./codexUsage.ts";
 import * as CodexInstallation from "../CodexInstallation.ts";
@@ -556,6 +557,10 @@ export const CodexDriver: ProviderDriver<
       auth,
       orchestrationAdapter,
       textGeneration,
+      gmailAccounts: CodexApps.gmailAccounts(launch).pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+      ),
       slack: { connect: slack.connect, assess: textGeneration.assessSlack },
       beforeUpdate: slack.invalidate,
       investigatesCheckout: true,

@@ -1,5 +1,7 @@
 import {
   BotError,
+  BotGmailInput,
+  BotGmailOptions,
   BotList,
   BotListInput,
   BotChange,
@@ -760,6 +762,7 @@ export const WS_METHODS = {
 
   // Issue tracking methods
   botsList: "bots.list",
+  botsGmailAccounts: "bots.gmailAccounts",
   botsChange: "bots.change",
   botsProject: "bots.project",
   botsOpen: "bots.open",
@@ -1597,6 +1600,11 @@ const BotRpcError = Schema.Union([BotError, EnvironmentAuthorizationError]);
 const WsBotsListRpc = Rpc.make(WS_METHODS.botsList, {
   payload: BotListInput,
   success: BotList,
+  error: BotRpcError,
+});
+const WsBotsGmailAccountsRpc = Rpc.make(WS_METHODS.botsGmailAccounts, {
+  payload: BotGmailInput,
+  success: BotGmailOptions,
   error: BotRpcError,
 });
 const WsBotsChangeRpc = Rpc.make(WS_METHODS.botsChange, {
@@ -2752,6 +2760,7 @@ export class RpcScopeAuthorization extends RpcMiddleware.Service<RpcScopeAuthori
 
 export const WsRpcGroup = RpcGroup.make(
   WsBotsListRpc,
+  WsBotsGmailAccountsRpc,
   WsBotsChangeRpc,
   WsBotsProjectRpc,
   WsBotsOpenRpc,

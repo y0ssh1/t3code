@@ -332,6 +332,7 @@ const layerPersonalBots = PersonalBots.layer.pipe(
       ThreadIssueService.layer.pipe(Layer.provide(layerOrchestratorProvided)),
       GitHubProjects.layer.pipe(Layer.provide(ProcessRunner.layer)),
       BotStore.layer,
+      ProviderInstallationGate.layer,
       SlackChecks.layer.pipe(Layer.provide(ProviderInstallationGate.layer)),
     ),
   ),

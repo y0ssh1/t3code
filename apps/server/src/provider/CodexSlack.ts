@@ -1,51 +1,20 @@
 import { BotError, canonicalJsonDigest } from "@t3tools/contracts";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 import * as Predicate from "effect/Predicate";
 import * as RcRef from "effect/RcRef";
 import * as Schema from "effect/Schema";
-import { withCodexAppServerClient } from "./CodexProvider.ts";
+import * as CodexApps from "./CodexApps.ts";
 
 type Slack = NonNullable<ProviderInstance["slack"]>;
 type Connection = Effect.Success<Slack["connect"]>;
-const server = "codex_apps";
 const decodeText = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
 const decodeUser = Schema.decodeUnknownEffect(Schema.Struct({ result: Schema.String }));
 const unavailable = () => new BotError({ reason: "slack" });
 
-// A separate ephemeral session never starts a model turn or enters a user's project.
 const acquire = Effect.fn("CodexSlack.acquire")(
-  function* (launch: Omit<Parameters<typeof withCodexAppServerClient>[0], "cwd">) {
-    const fs = yield* FileSystem.FileSystem;
-    const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-slack-" });
-    const { client } = yield* withCodexAppServerClient({ ...launch, cwd });
-    const { config } = yield* client.request("config/read", { cwd, includeLayers: false });
-    const servers = Object.keys(config.mcp_servers ?? {});
-    if (servers.some((name) => name.includes("."))) return yield* unavailable();
-    const { thread } = yield* client.request("thread/start", {
-      ephemeral: true,
-      cwd,
-      sandbox: "read-only",
-      approvalPolicy: "on-request",
-      config: {
-        ...Object.fromEntries(
-          servers
-            .filter((name) => name !== server)
-            .map((name) => [`mcp_servers.${name}.enabled`, false]),
-        ),
-        "features.hooks": false,
-        "features.codex_hooks": false,
-        "features.memories": false,
-        "analytics.enabled": false,
-      },
-    });
-    const status = yield* client.request("mcpServerStatus/list", {
-      threadId: thread.id,
-      serverName: server,
-      detail: "toolsAndAuthOnly",
-    });
-    const tools = Object.values(status.data.find((entry) => entry.name === server)?.tools ?? {});
+  function* (launch: Parameters<typeof CodexApps.connect>[0]) {
+    const { client, thread, server, tools } = yield* CodexApps.connect(launch, "slack");
     const link = (name: string) => {
       const tool = tools.find((t) => t.name === name);
       return tool &&

@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { botGmailAddresses, type EnvironmentId, type ThreadId } from "@t3tools/contracts";
 import { BotIcon, CalendarClockIcon } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 import { T, useGT } from "gt-react";
@@ -8,6 +8,7 @@ import { T, useGT } from "gt-react";
 import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
 import { Button } from "../ui/button";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 
 const Schedule = lazy(() => import("./BotSchedule"));
 
@@ -39,6 +40,7 @@ export function BotThreadBar({
       </p>
     ) : null;
   const issue = binding.issueUrl?.replace("https://github.com/", "").replace("/issues/", "#");
+  const source = [bot.name, ...botGmailAddresses(bot.gmail), issue].filter(Boolean).join(" · ");
   return (
     <div className="mb-1 flex min-w-0 items-center gap-2 px-1 text-xs text-muted-foreground">
       <Link
@@ -47,7 +49,10 @@ export function BotThreadBar({
         className="flex min-w-0 items-center gap-1.5 hover:text-foreground"
       >
         <BotIcon className="size-3.5 shrink-0" />
-        <span className="truncate">{[bot.name, bot.gmail, issue].filter(Boolean).join(" · ")}</span>
+        <Tooltip>
+          <TooltipTrigger render={<span className="truncate" />}>{source}</TooltipTrigger>
+          <TooltipPopup>{source}</TooltipPopup>
+        </Tooltip>
       </Link>
       <div className="ml-auto shrink-0">
         {bot.archived ? (

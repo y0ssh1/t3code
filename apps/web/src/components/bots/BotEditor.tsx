@@ -20,8 +20,10 @@ import {
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Textarea } from "../ui/textarea";
+import { GmailPicker, gmailSource, type GmailDraft } from "./GmailPicker";
 
 const validSources = Schema.is(BotSources);
+const validMail = Schema.is(BotSources.fields.gmail);
 
 function projectUrl(value: string) {
   return value
@@ -32,12 +34,14 @@ function projectUrl(value: string) {
 
 export function BotEditor({
   environmentId,
+  supportsGmail,
   bot,
   busy,
   onSave,
   onClose,
 }: {
   environmentId: EnvironmentId;
+  supportsGmail: boolean;
   bot: BotProfile | null;
   busy: boolean;
   onSave: (change: typeof BotChange.Type) => void;
@@ -48,7 +52,8 @@ export function BotEditor({
     (p) => p.environmentId === environmentId && p.archivedAt == null,
   );
   const [name, setName] = useState("");
-  const [gmail, setGmail] = useState("");
+  const [mail, setMail] = useState<GmailDraft>(supportsGmail ? { accounts: [] } : "");
+  const gmail = supportsGmail ? gmailSource(mail) : typeof mail === "string" ? mail.trim() : "";
   const [url, setUrl] = useState("");
   const [workspace, setWorkspace] = useState("");
   const [purpose, setPurpose] = useState(bot?.purpose ?? "");
@@ -60,7 +65,7 @@ export function BotEditor({
   const sources = {
     name: name.trim(),
     ...notes,
-    ...(gmail.trim() ? { gmail: gmail.trim() } : {}),
+    ...(gmail ? { gmail } : {}),
     ...(url.trim() ? { githubProject: projectUrl(url) } : {}),
   };
   const projectId = projects.find((p) => p.id === workspace)?.id;
@@ -90,15 +95,24 @@ export function BotEditor({
                     onChange={(e) => setName(e.target.value)}
                   />
                 </label>
-                <label className="grid gap-1.5">
-                  <T>Gmail account</T>
-                  <Input
-                    type="email"
-                    value={gmail}
-                    placeholder={gt`An address already connected to Codex`}
-                    onChange={(e) => setGmail(e.target.value)}
+                {supportsGmail ? (
+                  <GmailPicker
+                    environmentId={environmentId}
+                    value={mail}
+                    onChange={setMail}
+                    invalid={!!gmail && !validMail(gmail)}
                   />
-                </label>
+                ) : (
+                  <label className="grid gap-1.5">
+                    <T>Gmail account</T>
+                    <Input
+                      type="email"
+                      value={typeof mail === "string" ? mail : ""}
+                      placeholder={gt`An address already connected to Codex`}
+                      onChange={(e) => setMail(e.target.value)}
+                    />
+                  </label>
+                )}
                 <label className="grid gap-1.5">
                   <T>GitHub Project URL</T>
                   <Input
