@@ -297,6 +297,7 @@ export const make = Effect.gen(function* () {
       triage: true,
       personalBots: true,
       botGmailAccounts: true,
+      botSlackChannels: true,
       slackWatch: true,
       oneTimeSchedules: true,
       freshContext: true,

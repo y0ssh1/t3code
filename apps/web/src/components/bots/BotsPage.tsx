@@ -110,6 +110,7 @@ export function BotsPage({
           environmentId={selected.environmentId}
           botId={botId}
           supportsSlack={!!selected.serverConfig?.environment.capabilities.slackWatch}
+          supportsSlackChannels={!!selected.serverConfig?.environment.capabilities.botSlackChannels}
           supportsGmail={!!selected.serverConfig?.environment.capabilities.botGmailAccounts}
         />
       ) : (
@@ -125,12 +126,14 @@ export function BotsPage({
 
 function BotLibrary({
   supportsSlack,
+  supportsSlackChannels,
   supportsGmail,
   environmentId,
   botId,
 }: {
   environmentId: EnvironmentId;
   supportsSlack: boolean;
+  supportsSlackChannels: boolean;
   supportsGmail: boolean;
   botId: string | undefined;
 }) {
@@ -332,6 +335,7 @@ function BotLibrary({
       </WorkspacePageContainer>
       {editor === "slack" ? (
         <SlackSetup
+          supportsChannels={supportsSlackChannels}
           environmentId={environmentId}
           busy={saving}
           onSave={save}

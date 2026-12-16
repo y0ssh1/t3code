@@ -85,7 +85,7 @@ export interface ProviderInstance {
         readonly identity: string;
         readonly user: string;
         readonly read: (
-          tool: "search_public_and_private" | "read_channel" | "read_thread",
+          tool: "search_public_and_private" | "read_channel" | "read_thread" | "list_user_channels",
           args: Record<string, Schema.Json>,
         ) => Effect.Effect<unknown, BotError>;
       },

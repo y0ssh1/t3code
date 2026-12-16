@@ -1,4 +1,9 @@
-import { type BotError, botGmailAddresses, OrchestratorMcpFailure } from "@t3tools/contracts";
+import {
+  type BotError,
+  botGmailAddresses,
+  OrchestratorMcpFailure,
+  slackSelection,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
 import { PersonalBots } from "../../../bots/PersonalBots.ts";
@@ -49,6 +54,23 @@ export const layer = McpToolAccess.toLayer(BotToolkit, {
       return yield* service.gmailAccounts(input).pipe(Effect.mapError(failure));
     }),
   ),
+  t3_bot_slack_channels: McpToolAccess.actsAsCaller(({ instanceId, query }, caller) =>
+    Effect.gen(function* () {
+      const service = yield* personalBots(caller);
+      const { channels } = yield* service
+        .slackChannels({ instanceId })
+        .pipe(Effect.mapError(failure));
+      const filter = query?.toLowerCase().replace(/^#/, "");
+      return {
+        channels: filter
+          ? channels.filter(
+              ({ name, id }) =>
+                name.toLowerCase().includes(filter) || id.toLowerCase().includes(filter),
+            )
+          : channels,
+      };
+    }),
+  ),
   t3_bot_create: McpToolAccess.actsAsCaller(({ slack, ...sources }, caller) =>
     Effect.gen(function* () {
       const service = yield* personalBots(caller);
@@ -60,7 +82,9 @@ export const layer = McpToolAccess.toLayer(BotToolkit, {
           ...(slack
             ? {
                 slack: {
-                  target: slack.target,
+                  ...(typeof slack.target === "string"
+                    ? { target: slack.target }
+                    : slackSelection(slack.target)),
                   modelSelection: { instanceId: slack.instanceId, model: slack.model },
                   locale: slack.locale ?? "en",
                   reviewLimit: slack.reviewLimit ?? 0,

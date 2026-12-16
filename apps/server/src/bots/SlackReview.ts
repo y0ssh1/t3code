@@ -7,9 +7,20 @@ const day = 24 * hour;
 const batchSize = 16;
 export const queueFull = (state: Pick<SlackState, "queue">) => (state.queue?.length ?? 0) >= 96;
 
-export function nextBatch({ queue = [] }: Pick<SlackState, "queue">) {
+export function nextBatch({
+  queue = [],
+  channelWindows,
+}: Pick<SlackState, "queue" | "channelWindows">) {
+  const unavailable = new Set(channelWindows?.filter((w) => w.unavailable).map((w) => w.id));
+  const blocked = (topic: string) =>
+    unavailable.size && Number(unavailable.has(topic.split(":", 1)[0]!));
   return queue
-    .toSorted((a, b) => Number(b.priority) - Number(a.priority) || a.queuedAt - b.queuedAt)
+    .toSorted(
+      (a, b) =>
+        blocked(a.topic) - blocked(b.topic) ||
+        Number(b.priority) - Number(a.priority) ||
+        a.queuedAt - b.queuedAt,
+    )
     .slice(0, batchSize);
 }
 

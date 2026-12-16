@@ -27,13 +27,16 @@ export const make = Effect.fn("SlackMonitor.make")(function* () {
   const workers = yield* FiberMap.make<string>();
   const slots = yield* Semaphore.make(3);
   const state = yield* SubscriptionRef.make<ReadonlyArray<SlackWatchStatus>>([]);
-  const progress = new Map<string, Pick<BotStore.SlackState, "through" | "followed">>();
+  const progress = new Map<
+    string,
+    Pick<BotStore.SlackState, "through" | "followed" | "channelWindows">
+  >();
   const subscribe = ({ botId }: typeof SlackWatchInput.Type) =>
     SubscriptionRef.changes(state).pipe(
       Stream.map((all) =>
         botId
           ? all.filter((entry) => entry.botId === botId)
-          : all.map(({ review, ...entry }) => ({
+          : all.map(({ review, unavailableChannels: _unavailable, ...entry }) => ({
               ...entry,
               checkedAt: null,
               alerts: [],
@@ -52,6 +55,9 @@ export const make = Effect.fn("SlackMonitor.make")(function* () {
     const { id, slackState } = profile;
     if (!slackState) return;
     const pending = slackState.alerts.filter((entry) => !entry.done);
+    const unavailableChannels = slackState.channelWindows
+      ?.filter((w) => w.unavailable)
+      .map((w) => w.id);
     const now = DateTime.toEpochMillis(yield* DateTime.now);
     const {
       reviews: _history,
@@ -71,6 +77,7 @@ export const make = Effect.fn("SlackMonitor.make")(function* () {
         pending: pending.length,
         latest: pending[0]?.timestamp ?? null,
         alerts: slackState.alerts,
+        ...(unavailableChannels?.length ? { unavailableChannels } : {}),
         review: {
           ...usage,
           ...(usage.waiting > 0 && !profile.slackPaused
@@ -121,6 +128,8 @@ export const make = Effect.fn("SlackMonitor.make")(function* () {
       updates.length ||
       next.page ||
       current.slackState.page ||
+      next.channelWindows?.some((w) => w.page) ||
+      current.slackState.channelWindows?.some((w) => w.page) ||
       !Equal.equals(next.queue ?? [], current.slackState.queue ?? []) ||
       !Equal.equals(next.reviews ?? [], current.slackState.reviews ?? []) ||
       !Equal.equals(next.seen, current.slackState.seen) ||
@@ -134,6 +143,7 @@ export const make = Effect.fn("SlackMonitor.make")(function* () {
     } else {
       progress.set(profile.id, {
         through: next.through,
+        ...(next.channelWindows ? { channelWindows: next.channelWindows } : {}),
         ...(next.followed ? { followed: next.followed } : {}),
       });
     }
@@ -173,7 +183,7 @@ export const make = Effect.fn("SlackMonitor.make")(function* () {
       slots.withPermit,
     );
     yield* saveResult(profile, result);
-    return result.page ? 10 : 60;
+    return SlackChecks.nextScanSeconds(result);
   });
 
   const run = Effect.fn("SlackMonitor.run")(function* (id: string, manual: boolean) {

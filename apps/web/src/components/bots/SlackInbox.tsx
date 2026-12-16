@@ -1,5 +1,6 @@
 import {
   DEFAULT_SLACK_REVIEW_LIMIT,
+  slackTargets,
   type BotChange,
   type BotProfile,
   type EnvironmentId,
@@ -49,8 +50,15 @@ export function SlackInbox({
   const review = watch?.review;
   const limit = bot.slack?.reviewLimit ?? DEFAULT_SLACK_REVIEW_LIMIT;
   const target = bot.slack?.target;
+  const label = (id: string) => bot.slackChannelNames?.[id] ?? id;
+  const targets = bot.slack ? slackTargets(bot.slack) : [];
+  const unavailable = watch?.unavailableChannels ?? [];
   const source =
-    target === "mentions" ? gt`Mentions of me` : target === "direct" ? gt`Direct messages` : target;
+    target === "mentions"
+      ? gt`Mentions of me`
+      : target === "direct"
+        ? gt`Direct messages`
+        : targets.map(label).join(" · ");
   const paused = watch ? watch.status === "paused" : !!bot.slackPaused;
   const failed =
     watch?.status === "unavailable" || watch?.status === "failed" || watch?.status === "scope";
@@ -125,21 +133,31 @@ export function SlackInbox({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
-              <Badge variant={paused ? "secondary" : failed ? "warning" : "success"}>
+              <Badge
+                variant={
+                  paused ? "secondary" : failed || unavailable.length ? "warning" : "success"
+                }
+              >
                 {paused
                   ? gt`Paused`
-                  : failed
+                  : failed || unavailable.length
                     ? gt`Needs attention`
                     : watch?.status === "checking" || !watch
                       ? gt`Checking…`
                       : gt`Active`}
               </Badge>
-              <span className="truncate">{["Slack", source].join(" · ")}</span>
+              <span className="max-h-24 overflow-y-auto wrap-anywhere">
+                {["Slack", source].join(" · ")}
+              </span>
             </div>
             <div className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
               {!paused && !review?.full && (
                 <span>
-                  <T>Checks for new messages every minute</T>
+                  {targets.length > 1 ? (
+                    gt`Checks channels in rotation`
+                  ) : (
+                    <T>Checks for new messages every minute</T>
+                  )}
                 </span>
               )}
               {watch?.checkedAt && (
@@ -210,6 +228,11 @@ export function SlackInbox({
           </details>
         )}
       </div>
+      {!paused && unavailable.length > 0 && (
+        <p className="text-sm wrap-anywhere text-destructive" role="alert">
+          {gt`Could not check ${{ channels: unavailable.map(label).join(", ") }}. The bot will retry automatically.`}
+        </p>
+      )}
       {(query.error || failed) && (
         <p className="text-sm text-destructive" role="alert">
           {query.error ??

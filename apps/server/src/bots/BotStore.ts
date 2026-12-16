@@ -5,6 +5,7 @@ import {
   ProjectId,
   type ProviderInstanceId,
   SlackAlert,
+  SlackChannelId,
   ThreadId,
   canonicalJsonDigest,
 } from "@t3tools/contracts";
@@ -34,11 +35,20 @@ const Review = Schema.Struct({
   manual: Schema.Boolean,
   tokens: Schema.optionalKey(Schema.Int),
 });
+const SearchPage = Schema.Struct({ before: Schema.Number, cursor: Schema.String });
+const ChannelWindow = Schema.Struct({
+  id: SlackChannelId,
+  through: Schema.Number,
+  page: Schema.optionalKey(SearchPage),
+  unavailable: Schema.optionalKey(Schema.Boolean),
+});
+export type ChannelWindow = typeof ChannelWindow.Type;
 const SlackState = Schema.Struct({
   identity: Schema.String,
   since: Schema.Number,
   through: Schema.Number,
-  page: Schema.optionalKey(Schema.Struct({ before: Schema.Number, cursor: Schema.String })),
+  page: Schema.optionalKey(SearchPage),
+  channelWindows: Schema.optionalKey(Schema.Array(ChannelWindow)),
   followed: Schema.optionalKey(SlackAlert.fields.topic),
   seen: Schema.Array(Schema.String),
   alerts: Schema.Array(SlackAlert),
