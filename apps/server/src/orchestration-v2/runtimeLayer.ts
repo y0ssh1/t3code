@@ -1,5 +1,6 @@
 import * as BotStore from "../bots/BotStore.ts";
 import * as PersonalBots from "../bots/PersonalBots.ts";
+import * as GitHubProjects from "../bots/GitHubProjects.ts";
 import * as WorktreeBranchSync from "./WorktreeBranchSync.ts";
 import * as GuestShareService from "../guest/GuestShareService.ts";
 import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
@@ -327,6 +328,8 @@ const layerPersonalBots = PersonalBots.layer.pipe(
       layerProjectService,
       layerThreadLaunchProvided,
       layerThreadManagementProvided,
+      ThreadIssueService.layer.pipe(Layer.provide(layerOrchestratorProvided)),
+      GitHubProjects.layer.pipe(Layer.provide(ProcessRunner.layer)),
       BotStore.layer,
     ),
   ),

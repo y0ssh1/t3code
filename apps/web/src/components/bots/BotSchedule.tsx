@@ -8,12 +8,14 @@ export default function BotSchedule({
   threadId,
   projectId,
   name,
+  issue,
   onClose,
 }: {
   environmentId: EnvironmentId;
   threadId: ThreadId;
   projectId: ProjectId;
   name: string;
+  issue: string | undefined;
   onClose: () => void;
 }) {
   const gt = useGT();
@@ -29,8 +31,10 @@ export default function BotSchedule({
           threadMode: "continue",
           workspaceMode: "root",
           runtimeMode: "approval-required",
-          title: name,
-          prompt: gt`Check this bot's sources for new information. Report what needs attention and suggest next steps here. Do not send or change anything.`,
+          title: [name, issue].filter(Boolean).join(" · "),
+          prompt: issue
+            ? gt`Review this issue and its comments. Report changes, the review date, open questions and proposed next steps here. Do not post or make changes.`
+            : gt`Check this bot's sources for new information. Report what needs attention and suggest next steps here. Do not send or change anything.`,
         }}
       />
     </SettingsScopeProvider>

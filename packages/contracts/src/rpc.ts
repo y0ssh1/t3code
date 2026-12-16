@@ -5,6 +5,7 @@ import {
   BotChange,
   BotOpenInput,
   BotProjectInput,
+  BotProject,
   BotThread,
 } from "./bots.ts";
 import {
@@ -758,6 +759,7 @@ export const WS_METHODS = {
   // Issue tracking methods
   botsList: "bots.list",
   botsChange: "bots.change",
+  botsProject: "bots.project",
   botsOpen: "bots.open",
   issuesList: "issues.list",
   issuesDetail: "issues.detail",
@@ -1597,6 +1599,11 @@ const WsBotsListRpc = Rpc.make(WS_METHODS.botsList, {
 const WsBotsChangeRpc = Rpc.make(WS_METHODS.botsChange, {
   payload: BotChange,
   success: BotProjectInput,
+  error: BotRpcError,
+});
+const WsBotsProjectRpc = Rpc.make(WS_METHODS.botsProject, {
+  payload: BotProjectInput,
+  success: BotProject,
   error: BotRpcError,
 });
 const WsBotsOpenRpc = Rpc.make(WS_METHODS.botsOpen, {
@@ -2737,6 +2744,7 @@ export class RpcScopeAuthorization extends RpcMiddleware.Service<RpcScopeAuthori
 export const WsRpcGroup = RpcGroup.make(
   WsBotsListRpc,
   WsBotsChangeRpc,
+  WsBotsProjectRpc,
   WsBotsOpenRpc,
   WsIssuesListRpc,
   WsIssuesSummariesRpc,

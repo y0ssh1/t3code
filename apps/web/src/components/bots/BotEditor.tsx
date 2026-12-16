@@ -23,6 +23,13 @@ import { Textarea } from "../ui/textarea";
 
 const validSources = Schema.is(BotSources);
 
+function projectUrl(value: string) {
+  return value
+    .trim()
+    .replace(/[?#].*$/, "")
+    .replace(/(?:\/views\/\d+)?\/?$/, "");
+}
+
 export function BotEditor({
   environmentId,
   bot,
@@ -42,6 +49,7 @@ export function BotEditor({
   );
   const [name, setName] = useState("");
   const [gmail, setGmail] = useState("");
+  const [url, setUrl] = useState("");
   const [workspace, setWorkspace] = useState("");
   const [purpose, setPurpose] = useState(bot?.purpose ?? "");
   const [memory, setMemory] = useState(bot?.memory ?? "");
@@ -53,6 +61,7 @@ export function BotEditor({
     name: name.trim(),
     ...notes,
     ...(gmail.trim() ? { gmail: gmail.trim() } : {}),
+    ...(url.trim() ? { githubProject: projectUrl(url) } : {}),
   };
   const projectId = projects.find((p) => p.id === workspace)?.id;
   const valid = bot || (validSources(sources) && (!workspace || projectId));
@@ -88,6 +97,15 @@ export function BotEditor({
                     value={gmail}
                     placeholder={gt`An address already connected to Codex`}
                     onChange={(e) => setGmail(e.target.value)}
+                  />
+                </label>
+                <label className="grid gap-1.5">
+                  <T>GitHub Project URL</T>
+                  <Input
+                    type="url"
+                    value={url}
+                    placeholder="https://github.com/orgs/example/projects/1"
+                    onChange={(e) => setUrl(e.target.value)}
                   />
                 </label>
                 <div className="grid gap-1.5">

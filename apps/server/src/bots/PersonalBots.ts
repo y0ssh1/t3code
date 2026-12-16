@@ -4,13 +4,17 @@ import {
   type BotList,
   type BotListInput,
   type BotOpenInput,
+  type BotProject,
   type BotProjectInput,
+  type BotProjectItem,
   type BotThread,
   CommandId,
+  IssueTrackerKind,
   MessageId,
   ProjectId,
   type ScheduledTask,
   ThreadId,
+  botIssueUrl,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -21,9 +25,11 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as ServerConfig from "../config.ts";
+import * as ThreadIssueService from "../orchestration-v2/ThreadIssueService.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import * as GitHubProjects from "./GitHubProjects.ts";
 import * as BotStore from "./BotStore.ts";
 
 export class PersonalBots extends Context.Service<
@@ -35,6 +41,7 @@ export class PersonalBots extends Context.Service<
     readonly change: (
       input: typeof BotChange.Type,
     ) => Effect.Effect<typeof BotProjectInput.Type, BotError>;
+    readonly project: (input: typeof BotProjectInput.Type) => Effect.Effect<BotProject, BotError>;
     readonly open: (
       input: typeof BotOpenInput.Type,
     ) => Effect.Effect<typeof BotThread.Type, BotError>;
@@ -45,10 +52,60 @@ export class PersonalBots extends Context.Service<
   }
 >()("t3/bots/PersonalBots") {}
 
+export function needsReview(
+  item: BotProjectItem,
+  task: Pick<ScheduledTask, "lastRunAt" | "lastRunStatus">,
+  now: DateTime.Zoned,
+) {
+  if (!item.issue || item.issue.closed) return false;
+  if (!task.lastRunAt || task.lastRunStatus === "failed") return true;
+  const last = DateTime.make(task.lastRunAt);
+  const updated = DateTime.make(item.updatedAt);
+  if (
+    Option.isNone(last) ||
+    Option.isNone(updated) ||
+    DateTime.isGreaterThan(updated.value, last.value)
+  )
+    return true;
+  const lastDay = DateTime.formatIsoDate(DateTime.setZone(last.value, now.zone));
+  return (
+    item.target !== null &&
+    item.target <= DateTime.formatIsoDate(DateTime.add(now, { days: 1 })) &&
+    lastDay < DateTime.formatIsoDate(now)
+  );
+}
+
+function reviewDetails(item: BotProjectItem) {
+  return [
+    item.issue ? botIssueUrl(item.issue) : "",
+    `Project Target: ${item.target ?? "unset"} • Start: ${item.start ?? "unset"} • Updated: ${item.updatedAt}`,
+  ].join("\n");
+}
+
+export function projectReviewDetails(
+  projectUrl: string,
+  board: BotProject,
+  include: (item: BotProjectItem) => boolean,
+) {
+  const updates = board.items.filter(
+    (entry) => entry.issue && !entry.issue.closed && include(entry),
+  );
+  if (!updates.length) return null;
+  return [
+    `GitHub Project: ${projectUrl}`,
+    ...updates.slice(0, 50).map(reviewDetails),
+    ...(updates.length > 50 || board.truncated
+      ? ["Partial list. Check the project for more items."]
+      : []),
+  ].join("\n");
+}
+
 const make = Effect.gen(function* () {
   const store = yield* BotStore.BotRegistry;
+  const github = yield* GitHubProjects.GitHubProjects;
   const threads = yield* ThreadManagementService.ThreadManagementService;
   const launcher = yield* ThreadLaunchService.ThreadLaunchService;
+  const links = yield* ThreadIssueService.ThreadIssueService;
   const projects = yield* ProjectService.ProjectService;
   const baseDir = (yield* ServerConfig.ServerConfig).baseDir;
   const path = yield* Path.Path;
@@ -61,15 +118,22 @@ const make = Effect.gen(function* () {
     const data = yield* store.read();
     const revisions = new Map(data.profiles.map((bot) => [bot.id, BotStore.scopeRevision(bot)]));
     const recent = new Map<string, number>();
+    const seenIssues = new Set<string>();
     const threads: Array<(typeof BotList.Type.threads)[number]> = [];
     for (let i = data.threads.length - 1; i >= 0; i--) {
       const thread = data.threads[i]!;
       if (threadId && thread.threadId !== threadId) continue;
       const { revision, commandId: _command, ...binding } = thread;
       if (revision !== revisions.get(binding.botId)) continue;
-      const count = recent.get(binding.botId) ?? 0;
-      if (count >= 5) continue;
-      recent.set(binding.botId, count + 1);
+      if (binding.issueUrl) {
+        const key = binding.botId + ":" + binding.issueUrl;
+        if (seenIssues.has(key)) continue;
+        seenIssues.add(key);
+      } else {
+        const count = recent.get(binding.botId) ?? 0;
+        if (count >= 5) continue;
+        recent.set(binding.botId, count + 1);
+      }
       threads.push(binding);
       if (threadId) break;
     }
@@ -128,18 +192,30 @@ const make = Effect.gen(function* () {
     return { profile, data };
   });
 
+  const project = Effect.fn("PersonalBots.project")(function* ({
+    botId,
+  }: typeof BotProjectInput.Type) {
+    const { profile } = yield* find(botId);
+    if (!profile.githubProject) return yield* new BotError({ reason: "missing" });
+    return yield* github.read(profile.githubProject);
+  });
+
   const prepare = Effect.fn("PersonalBots.prepare")(function* (
     input: typeof BotOpenInput.Type,
+    item: BotProjectItem | undefined,
     revision: string,
   ) {
     const { profile, data } = yield* find(input.botId);
     if (BotStore.scopeRevision(profile) !== revision)
       return yield* new BotError({ reason: "scope" });
+    const issue = item?.issue;
+    const issueUrl = issue ? botIssueUrl(issue) : undefined;
     const existing = data.threads.findLast(
       (thread) =>
         thread.revision === revision &&
         thread.botId === profile.id &&
-        thread.commandId === input.commandId,
+        thread.issueUrl === issueUrl &&
+        (issueUrl !== undefined || thread.commandId === input.commandId),
     );
     const root = profile.workspaceRoot ?? path.join(baseDir, "bot-workspaces", profile.id);
     if (!profile.workspaceRoot) {
@@ -176,6 +252,7 @@ const make = Effect.gen(function* () {
         revision,
         projectId,
         threadId,
+        ...(issueUrl ? { issueUrl } : {}),
       };
       // Publish the scope before any client can send a message to the newly visible thread.
       yield* store.save({ ...data, threads: [...data.threads, binding] });
@@ -184,8 +261,11 @@ const make = Effect.gen(function* () {
           commandId: CommandId.make(`bot-open:${threadId}`),
           threadId,
           projectId,
-          title: profile.name,
-          titleRenamed: false,
+          title: (issue && item
+            ? `${profile.name} · #${issue.number} ${item.title}`
+            : profile.name
+          ).slice(0, 200),
+          titleRenamed: !!issue,
           modelSelection: input.modelSelection,
           runtimeMode: "approval-required",
           interactionMode: "default",
@@ -198,6 +278,24 @@ const make = Effect.gen(function* () {
           Effect.mapError(BotError.wrap("thread")),
         );
     }
+    if (issue && item && issueUrl) {
+      yield* links
+        .link({
+          threadId,
+          ref: {
+            projectId,
+            tracker: IssueTrackerKind.make("github"),
+            host: "github.com",
+            scope: issue.repository,
+            key: String(issue.number),
+          },
+          url: issueUrl,
+          displayKey: `#${issue.number}`,
+          title: item.title,
+          source: "manual",
+        })
+        .pipe(Effect.mapError(BotError.wrap("thread")));
+    }
     if (input.request) {
       const requestId = input.commandId;
       yield* threads
@@ -206,8 +304,7 @@ const make = Effect.gen(function* () {
           messageId: MessageId.make(`bot-message:${threadId}:${requestId}`),
           threadId,
           projectId,
-          text: input.request,
-
+          text: item ? `${reviewDetails(item)}\n${input.request}` : input.request,
           attachments: [],
           mode: "queue",
           createdBy: "user",
@@ -220,19 +317,48 @@ const make = Effect.gen(function* () {
 
   const open = Effect.fn("PersonalBots.open")(function* (input: typeof BotOpenInput.Type) {
     const { profile } = yield* find(input.botId);
-    return yield* prepare(input, BotStore.scopeRevision(profile));
+    let item: BotProjectItem | undefined;
+    if (input.itemId === undefined && input.request && profile.githubProject && !profile.gmail) {
+      const board = yield* github.read(profile.githubProject);
+      const details = projectReviewDetails(profile.githubProject, board, () => true);
+      return yield* prepare(
+        details ? { ...input, request: `${details}\n${input.request}` } : input,
+        undefined,
+        BotStore.scopeRevision(profile),
+      );
+    }
+    if (input.itemId !== undefined) {
+      if (!profile.githubProject) return yield* new BotError({ reason: "missing" });
+      const board = yield* github.read(profile.githubProject);
+      item = board.items.find((row) => row.id === input.itemId);
+      if (!item) return yield* new BotError({ reason: "missing" });
+      if (!item.issue || (item.issue.closed && input.request))
+        return yield* new BotError({ reason: "closed" });
+    }
+    return yield* prepare(input, item, BotStore.scopeRevision(profile));
   });
 
   const checkSchedule = Effect.fn("PersonalBots.checkSchedule")(function* (
     task: ScheduledTask,
-    _now: DateTime.Zoned,
+    now: DateTime.Zoned,
   ) {
     if (!task.threadId) return "";
-    const { profile } = yield* store.binding(task.threadId, task.projectId);
-    return profile.archived ? null : "";
+    const { profile, thread } = yield* store.binding(task.threadId, task.projectId);
+    if (profile.archived) return null;
+    if (!thread.issueUrl && (!profile.githubProject || profile.gmail)) return "";
+    if (!profile.githubProject) return yield* new BotError({ reason: "scope" });
+    const board = yield* github.read(profile.githubProject, true);
+    if (!thread.issueUrl) {
+      return projectReviewDetails(profile.githubProject, board, (entry) =>
+        needsReview(entry, task, now),
+      );
+    }
+    const item = board.items.find((row) => row.issue && botIssueUrl(row.issue) === thread.issueUrl);
+    if (!item) return yield* new BotError({ reason: "missing" });
+    return needsReview(item, task, now) ? reviewDetails(item) : null;
   });
 
-  return PersonalBots.of({ list, change, open, checkSchedule });
+  return PersonalBots.of({ list, change, project, open, checkSchedule });
 });
 
 export const layer = Layer.effect(PersonalBots, make);

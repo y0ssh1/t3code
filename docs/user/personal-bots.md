@@ -6,7 +6,7 @@ Open **Bots** from the sidebar or use **Open bots** in the command palette. Sele
 
 - For email, enter one Gmail address already connected to Codex. Use a separate bot for each account or role. **Check mail** asks for new information and suggested follow-ups. You can also type a specific request.
 - Under **Purpose and memory**, save only the terms, preferences and criteria that apply to every request for this bot. T3 includes the current notes with each turn. It does not copy mail or replies into these notes. Keep secrets out of them.
-- Choose a separate folder or reuse a project's workspace. The folder and account stay fixed. To use another source, create a new bot.
+- Choose a separate folder or reuse a project's workspace. The folder, account and GitHub Project stay fixed. To use another source, create a new bot.
 
 The selected account is an instruction to the model. It retains access to its connected tools, other accounts and any shared provider memory. A shared workspace also shares files. Check the source shown above the composer before acting. Use separate provider credentials if access must be enforced.
 
@@ -35,8 +35,18 @@ To change a connection's permissions, prepare a fresh link with the permissions 
 
 To disconnect, remove the environment in the viewing app or revoke the client on the host.
 
+## Review a GitHub Project
+
+Paste a GitHub organization or user project URL. The server needs a signed-in GitHub CLI with access to the project and its repositories. For a classic token, check the `read:project` scope.
+
+Sort by **Review date** or **Recently updated**. The view uses the project's `Start`, `Target`, `Status` and `担当候補` fields when available. Target is a review date. A candidate can differ from the issue's assigned owner. The list includes drafts and reads up to 500 project entries per refresh.
+
+Choose **Review issue** to open a linked thread with the issue URL and dates. The agent is asked to investigate the issue and comments and propose actions. **Open thread** returns to the existing conversation. Drafts and closed issues do not start reviews. The integration reads GitHub and leaves posting and closing to you.
+
 ## Schedule a check
 
-In a bot thread, choose **Schedule a check**, review the prompt and time, and save it. The server must be running. Results continue in the same thread. Manage, pause or delete checks in **Settings → Scheduled tasks**.
+In a Gmail or GitHub thread, choose **Schedule a check**, review the prompt and time, and save it. The server must be running. Results continue in the same thread. Manage, pause or delete checks in **Settings → Scheduled tasks**.
+
+For an issue, scheduled checks run on the first check, after a failed check, after updates, and once a day from the day before Target according to the server clock. Closed issues are skipped. For a project-only bot, checks summarize matching open issues in the project thread. Mail checks use the frequency you select. Review suggestions in the thread before taking action.
 
 Archiving a bot skips its scheduled checks. Restore it from **Archived bots** to use it again. Existing conversations keep their original source.

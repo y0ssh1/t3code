@@ -38,6 +38,7 @@ export function BotThreadBar({
         {error ?? gt`The bot source changed. Start a new request.`}
       </p>
     ) : null;
+  const issue = binding.issueUrl?.replace("https://github.com/", "").replace("/issues/", "#");
   return (
     <div className="mb-1 flex min-w-0 items-center gap-2 px-1 text-xs text-muted-foreground">
       <Link
@@ -46,7 +47,7 @@ export function BotThreadBar({
         className="flex min-w-0 items-center gap-1.5 hover:text-foreground"
       >
         <BotIcon className="size-3.5 shrink-0" />
-        <span className="truncate">{[bot.name, bot.gmail].filter(Boolean).join(" · ")}</span>
+        <span className="truncate">{[bot.name, bot.gmail, issue].filter(Boolean).join(" · ")}</span>
       </Link>
       <div className="ml-auto shrink-0">
         {bot.archived ? (
@@ -74,6 +75,7 @@ export function BotThreadBar({
             threadId={threadId}
             projectId={binding.projectId}
             name={bot.name}
+            issue={issue}
             onClose={() => setEditing(false)}
           />
         </Suspense>
