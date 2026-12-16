@@ -3,6 +3,8 @@ import { T, useGT } from "gt-react";
 import * as Schema from "effect/Schema";
 import {
   BotSources,
+  slackTargets,
+  botGmailAddresses,
   type BotChange,
   type BotProfile,
   type EnvironmentId,
@@ -84,7 +86,59 @@ export function BotEditor({
         </DialogHeader>
         <DialogPanel>
           <div className="space-y-4 text-sm">
-            {!bot && (
+            {bot ? (
+              <section className="min-w-0 space-y-1.5">
+                <h3 className="font-medium">
+                  <T>Context for new threads</T>
+                </h3>
+                <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 rounded-lg border border-border/70 p-3 text-xs leading-relaxed">
+                  {bot.gmail && (
+                    <>
+                      <dt className="text-muted-foreground">
+                        <T>Gmail accounts</T>
+                      </dt>
+                      <dd className="wrap-anywhere">{botGmailAddresses(bot.gmail).join(" · ")}</dd>
+                    </>
+                  )}
+                  {bot.githubProject && (
+                    <>
+                      <dt className="text-muted-foreground">
+                        <T>GitHub Project</T>
+                      </dt>
+                      <dd className="wrap-anywhere">{bot.githubProject}</dd>
+                    </>
+                  )}
+                  {bot.slack && (
+                    <>
+                      <dt className="text-muted-foreground">
+                        <T>Slack</T>
+                      </dt>
+                      <dd className="wrap-anywhere">
+                        {bot.slack.target === "mentions"
+                          ? gt`Mentions of me`
+                          : bot.slack.target === "direct"
+                            ? gt`Direct messages`
+                            : slackTargets(bot.slack)
+                                .map((id) => bot.slackChannelNames?.[id] ?? id)
+                                .join(" · ")}
+                      </dd>
+                    </>
+                  )}
+                  <dt className="text-muted-foreground">
+                    <T>Workspace</T>
+                  </dt>
+                  <dd className="wrap-anywhere">
+                    {bot.workspaceRoot ?? gt`Separate folder for this bot`}
+                  </dd>
+                </dl>
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  <T>
+                    Each thread starts with this bot’s sources, purpose and memory. Other
+                    conversations stay separate. Connected tools keep their permissions.
+                  </T>
+                </p>
+              </section>
+            ) : (
               <>
                 <label className="grid gap-1.5">
                   <T>Name</T>
@@ -174,15 +228,12 @@ export function BotEditor({
               />
             </label>
             <p className="text-xs leading-relaxed text-muted-foreground">
-              <T>
-                Only these notes carry over to other requests for this bot. They are included with
-                each turn. Keep credentials out.
-              </T>
+              <T>Saved notes apply to future turns. Keep credentials out.</T>
             </p>
           </div>
         </DialogPanel>
         <DialogFooter>
-          {bot ? (
+          {bot && !bot.archived ? (
             <div className="mr-auto">
               <Button
                 size="sm"

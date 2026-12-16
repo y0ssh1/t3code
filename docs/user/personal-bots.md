@@ -1,12 +1,12 @@
 # Personal bots
 
-Open **Bots** from the sidebar or use **Open bots** in the command palette. Select the server that has your connections, then choose **New bot**. Give the bot a name and a purpose. Each request opens an ordinary T3 Code thread. Continue the work there.
+Open **Bots** from the sidebar or use **Open bots** in the command palette. Select the server that has your connections, then choose **New bot**. Give the bot a name and a purpose. Choose **Bot context** to inspect its sources, workspace, purpose and memory. **Ask bot** opens a T3 thread with this context. Nothing runs until you send a message. **Check mail once** and **Check project once** open a thread and run one check.
 
 ## Keep requests separate
 
 - For email, choose **Gmail accounts** and select the mailboxes you want to review together. If you use multiple local Codex connections, choose one first. The picker reads connected account names and addresses without opening mail or starting a model turn. You can also choose **Enter manually** and paste comma-separated addresses.
-- **Check mail** asks for new information and suggested follow-ups grouped by mailbox. Keep unrelated work in separate bots.
-- Under **Purpose and memory**, save only the terms, preferences and criteria that apply to every request for this bot. T3 includes the current notes with each turn. It does not copy mail or replies into these notes. Keep secrets out of them.
+- **Check mail once** asks for new information and suggested follow-ups grouped by mailbox. Keep unrelated work in separate bots.
+- Under **Bot context**, save only the terms, preferences and criteria that apply to every request for this bot. T3 includes the current notes with each turn. It does not copy mail or replies into these notes. Keep secrets out of them.
 - Choose a separate folder or reuse a project's workspace. The folder, accounts and GitHub Project stay fixed. To use another source, create a new bot.
 
 The selected addresses guide the model. It retains access to its connected tools, other accounts and any shared provider memory. A shared workspace also shares files. Check the sources shown above the composer before acting. Use separate provider credentials if access must be enforced.
@@ -112,4 +112,4 @@ In a Gmail or GitHub thread, choose **Schedule a check**, review the prompt and 
 
 For an issue, scheduled checks run on the first check, after a failed check, after updates, and once a day from the day before Target according to the server clock. Closed issues are skipped. For a project-only bot, checks summarize matching open issues in the project thread. Mail checks use the frequency you select. Review suggestions in the thread before taking action.
 
-Archiving a bot skips its scheduled checks. Restore it from **Archived bots** to use it again. Existing conversations keep their original source.
+Choose **Bot context → Archive bot** to remove it from the list and skip its scheduled checks. Restore it from **Archived bots** to use it again. Existing conversations keep their original source.
