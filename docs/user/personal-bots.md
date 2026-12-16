@@ -117,6 +117,18 @@ Sort by **Review date** or **Recently updated**. The view uses the project's `St
 
 Choose **Review issue** to open a linked thread with the issue URL and dates. The agent is asked to investigate the issue and comments and propose actions. **Open thread** returns to the existing conversation. Drafts and closed issues do not start reviews. The integration reads GitHub and leaves posting and closing to you.
 
+## Compare a GitHub Project with T3 and email
+
+On desktop or web, open a bot with a GitHub Project and choose **Watch project**. Select one to four T3 projects. Check the server name when projects have the same name. You can include up to eight Gmail accounts or leave all of them unchecked. Choose the review model and limit, then **Start watching**.
+
+Keep the Personal server running and the app or browser tab where you started the watch connected to every selected server. You can leave the Bots page. That client shares short excerpts from up to six recent conversations per project with the bot server. **Waiting for T3** means the bot needs a fresh snapshot from that client before it can continue.
+
+The bot checks open issues against those conversations and up to 50 recent messages from the last 14 days per selected mailbox, including sent mail. It looks for issue links, numbers and matching terms. A new decision in T3, a changed email or an approaching review date can prompt a suggestion even if nobody edited the board. It can miss a decision outside those excerpts.
+
+Reviews use issue details and relevant excerpts from T3 and at most one mailbox at a time. The default is six automatic reviews per 24 hours, with up to four per hour. Unchanged comparisons use no model calls. **Review now with AI** requests one extra batch.
+
+Open the sources under a suggestion to check what changed. **Investigate in a thread** hands the question to a T3 agent. The watch itself never edits GitHub, sends mail or starts a conversation. **Mark handled** and **Reopen** change the suggestion in Personal only. You can **Pause** and **Resume** a watch. To change sources, choose **Stop watching** and select them again. Stopping clears the watch and its findings. Existing conversations remain.
+
 ## Schedule a check
 
 In a Gmail or GitHub thread, choose **Schedule a check**, review the prompt and time, and save it. The server must be running. Results continue in the same thread. Manage, pause or delete checks in **Settings → Scheduled tasks**. Manage Slack watches directly in **Bots**.

@@ -39,6 +39,12 @@ const Watch = Schema.Struct({
   paused: Schema.Boolean,
   since: Schema.Number,
   checked: Schema.Number,
+  compared: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({ topic: BotInsight.fields.topic, basis: BotInsight.fields.version }),
+    ),
+  ),
+  pendingComparisons: Schema.optionalKey(Schema.Int),
   mail: Schema.Array(Mailbox),
   alerts: Schema.Array(BotInsight),
   reviews: Schema.Array(
@@ -92,10 +98,20 @@ export function budget(watch: Watch, now: number) {
   };
 }
 
+export function previousFinding(watch: Watch, topic: string) {
+  const previous = watch.alerts.find((a) => a.topic === topic);
+  return previous
+    ? { title: previous.title, question: previous.action, handled: previous.done }
+    : undefined;
+}
+
 export function mergeInsights(alerts: readonly BotInsight[], updates: readonly BotInsight[]) {
   const latest = new Map(alerts.map((a) => [a.topic, a]));
   for (const item of updates) {
-    if (latest.get(item.topic)?.version !== item.version) latest.set(item.topic, item);
+    const previous = latest.get(item.topic);
+    if (previous?.version === item.version) continue;
+    const repeated = previous && previous.title === item.title && previous.action === item.action;
+    latest.set(item.topic, repeated ? { ...item, done: previous.done, at: previous.at } : item);
   }
   return [...latest.values()]
     .sort((a, b) => Number(a.done) - Number(b.done) || b.at.localeCompare(a.at))

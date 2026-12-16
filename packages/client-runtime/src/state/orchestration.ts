@@ -2,6 +2,8 @@ import { msg } from "gt-i18n";
 import { translatableMessage } from "../errors/translatable.ts";
 import {
   ORCHESTRATION_V2_WS_METHODS,
+  type ProjectId,
+  isBotThread,
   type EnvironmentId,
   type ThreadId,
   type OrchestrationV2ThreadLinkMetadata,
@@ -35,6 +37,8 @@ import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
 import * as ManagedRelayDpopSigner from "../relay/managedRelay.ts";
 import { EnvironmentRpcUnavailableError, request } from "../rpc/client.ts";
 import type { EnvironmentShellState } from "./shell.ts";
+import { fetchEnvironmentBoundedThreadSnapshot } from "./boundedThreadSnapshotHttp.ts";
+import { projectThreadExcerpt } from "./projectThreadExcerpt.ts";
 import { fetchEnvironmentThreadTranscript } from "./threadTranscriptHttp.ts";
 
 export function createOrchestrationEnvironmentAtoms<R, E>(
@@ -120,6 +124,32 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
             { title, projectId: null } satisfies OrchestrationV2ThreadLinkMetadata,
           ]),
         );
+      }),
+    }),
+    botThreadExcerpt: createEnvironmentCommand(runtime, {
+      label: "environment-data:orchestration:bot-thread-excerpt",
+      execute: Effect.fn("orchestration.botThreadExcerpt")(function* (input: {
+        readonly threadId: ThreadId;
+        readonly projectId: ProjectId;
+      }) {
+        if (isBotThread(input.threadId)) return null;
+        const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+        const prepared = yield* SubscriptionRef.get(supervisor.prepared);
+        if (Option.isNone(prepared)) {
+          return yield* new EnvironmentRpcUnavailableError({
+            environmentId: supervisor.target.environmentId,
+            ...translatableMessage(msg("The source environment is not connected.")),
+          });
+        }
+        const { projection } = yield* fetchEnvironmentBoundedThreadSnapshot({
+          prepared: prepared.value,
+          threadId: input.threadId,
+          signer: yield* Effect.serviceOption(ManagedRelayDpopSigner.ManagedRelayDpopSigner),
+          remoteAuthorization: yield* Effect.serviceOption(
+            RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization,
+          ),
+        });
+        return projectThreadExcerpt(input, projection);
       }),
     }),
     threadTranscript: createEnvironmentCommand(runtime, {

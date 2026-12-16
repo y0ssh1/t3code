@@ -594,7 +594,7 @@ function BotDetail({
           </div>
         )}
       </section>
-      {supportsWatches && bot.gmail && (
+      {supportsWatches && (bot.gmail || bot.githubProject) && (
         <WatchInbox
           bot={bot}
           environmentId={environmentId}

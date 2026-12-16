@@ -3,6 +3,13 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
   BotError,
+  type BotComparisonConfig,
+  type BotProjectExcerpts,
+  type BotProject,
+  EnvironmentId,
+  ProjectId,
+  ThreadId,
+  canonicalJsonDigest,
   type BotWatchConfig,
   type BotWatchStatus,
   ProviderInstanceId,
@@ -17,6 +24,7 @@ import * as ServerConfig from "../config.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as BotStore from "./BotStore.ts";
+import * as GitHubProjects from "./GitHubProjects.ts";
 import * as BotWatches from "./BotWatches.ts";
 
 const layer = Layer.mergeAll(
@@ -48,14 +56,87 @@ const config: BotWatchConfig = {
 };
 const start = { type: "start", botId: bot.id, config } as const;
 const now = 1797300000000;
-const fixture = Effect.fn("test.watches")(function* () {
+const githubProject = "https://github.com/orgs/example/projects/2";
+const projectSource = {
+  name: "Operations",
+  machine: "Air",
+  environmentId: EnvironmentId.make("air"),
+  projectId: ProjectId.make("operations"),
+};
+const projectConfig: BotComparisonConfig = {
+  ...config,
+  kind: "project",
+  accounts: [],
+  projects: [projectSource],
+  githubProject,
+  approvalId: "consent",
+};
+const feed = (text: string, environmentId = projectSource.environmentId) => {
+  const sources: BotProjectExcerpts = [
+    {
+      environmentId,
+      projectId: projectSource.projectId,
+      threads: [
+        {
+          threadId: ThreadId.make("report"),
+          title: "Rollout checklist",
+          at: "2026-12-15T08:00:00Z",
+          text,
+          issues: ["https://github.com/example/release/issues/42"],
+        },
+        {
+          threadId: ThreadId.make("unrelated"),
+          title: "Expenses",
+          at: "2026-12-14T08:00:00Z",
+          text: "Unrelated notes",
+          issues: [],
+        },
+      ],
+    },
+  ];
+  return {
+    type: "threads",
+    watchId: projectConfig.approvalId,
+    botId: bot.id,
+    sources,
+    digest: canonicalJsonDigest(sources),
+  } as const;
+};
+const fixture = Effect.fn("test.watches")(function* (comparison = false) {
   yield* TestClock.setTime(now);
   const bots = yield* BotStore.BotRegistry;
-  yield* bots.save({ profiles: [bot], threads: [] });
+  yield* bots.save({
+    profiles: [comparison ? { id: bot.id, name: bot.name, githubProject } : bot],
+    threads: [],
+  });
   const registry = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
   const reads: string[] = [];
   const prompts: string[] = [];
-  const inputs = { changed: "", urgent: true, removed: false };
+  const inputs = {
+    changed: "",
+    urgent: true,
+    removed: false,
+    boardReads: 0,
+    closed: false,
+    reply: [0],
+    subject: "Order #42",
+  };
+  const project = (): BotProject => ({
+    title: "Release",
+    truncated: false,
+    items: [
+      {
+        id: "issue",
+        title: "Rollout checklist",
+        status: "in progress",
+        updatedAt: "2026-12-01T10:00:00Z",
+        start: null,
+        target: null,
+        candidate: null,
+        issue: { number: 42, repository: "example/release", parent: null, closed: inputs.closed },
+      },
+    ],
+  });
   const instance: Partial<ProviderInstance> = {
     instanceId,
     enabled: true,
@@ -71,7 +152,7 @@ const fixture = Effect.fn("test.watches")(function* () {
               thread_id: "000000ab",
               email_ts: String(now),
               labels: ["INBOX"],
-              subject: inputs.urgent ? "Urgent" : "Order",
+              subject: comparison ? inputs.subject : inputs.urgent ? "Urgent" : "Order",
               snippet: `Question for ${address}`,
               from_: "A client",
             };
@@ -102,12 +183,26 @@ const fixture = Effect.fn("test.watches")(function* () {
         Effect.sync(() => {
           prompts.push(prompt);
           onUsage(32);
-          const finding = { index: 0, title: "Order due", action: "Confirm?", evidence: [] };
+          const finding = {
+            index: 0,
+            title: prompt.includes("Moved to Monday") ? "Monday release" : "Order due",
+            action: "Confirm?",
+            evidence: comparison ? inputs.reply : [],
+          };
           return [finding, finding, { ...finding, index: 7 }];
         }),
     },
   };
   const make = BotWatches.make().pipe(
+    Effect.provideService(GitHubProjects.GitHubProjects, {
+      read: (url) =>
+        Effect.sync(() => {
+          assert.isTrue(comparison);
+          assert.equal(url, githubProject);
+          inputs.boardReads++;
+          return project();
+        }),
+    }),
     Effect.provideService(ProviderInstanceRegistry.ProviderInstanceRegistry, {
       ...registry,
       getInstance: () => Effect.succeed(instance as ProviderInstance),
@@ -126,6 +221,98 @@ const fixture = Effect.fn("test.watches")(function* () {
 });
 
 describe("Opt-in bot watches", () => {
+  it.effect(
+    "requires the exact approved T3 environment, expires offline input and reacts to new evidence on an unchanged board",
+    () =>
+      Effect.gen(function* () {
+        const { watches, read, inputs, reads, prompts } = yield* fixture(true);
+        yield* watches.change({ ...start, config: projectConfig });
+        yield* read("sources");
+        const initial = feed("Friday release");
+        const ref = { watchId: initial.watchId, botId: bot.id };
+        assert.equal(
+          (yield* watches
+            .change(feed("Wrong project", EnvironmentId.make("pro")))
+            .pipe(Effect.flip)).reason,
+          "scope",
+        );
+        assert.equal(inputs.boardReads, 0);
+        yield* watches.change(initial);
+        const result = yield* read("watching");
+        const finding = result.details!.alerts[0]!;
+        assert.deepEqual(
+          finding.evidence.map((e) => e.kind),
+          ["issue", "thread"],
+        );
+        assert.lengthOf(prompts, 1);
+        assert.include(prompts[0]!, "Friday release");
+        assert.notInclude(prompts[0]!, "Unrelated notes");
+        yield* watches.change({
+          type: "resolve",
+          ...ref,
+          topic: finding.topic,
+          version: finding.version,
+          done: true,
+        });
+        yield* TestClock.adjust("10 minutes");
+        assert.equal((yield* read("sources")).pending, 0);
+        assert.equal(inputs.boardReads, 1);
+        yield* watches.change(initial);
+        assert.equal((yield* read("watching")).pending, 0);
+        assert.lengthOf(prompts, 1);
+        yield* watches.change(feed("Friday release as planned"));
+        yield* watches.change({ type: "review", ...ref });
+        assert.equal((yield* read("watching")).pending, 0);
+        assert.include(prompts[1]!, `"handled":true`);
+        yield* watches.change(feed("Moved to Monday"));
+        yield* TestClock.adjust("6 minutes");
+        const changed: readonly BotWatchStatus[] = yield* watches.subscribe({ botId: bot.id }).pipe(
+          Stream.filter((all) => all[0]?.pending === 1),
+          Stream.runHead,
+          Effect.map(Option.getOrThrow),
+        );
+        assert.equal(changed[0]?.details?.alerts[0]?.topic, finding.topic);
+        assert.lengthOf(prompts, 3);
+        assert.include(prompts[2]!, "Moved to Monday");
+        assert.include(prompts[2]!, `"handled":true`);
+        assert.deepEqual(reads, []);
+        inputs.closed = true;
+        yield* watches.change({ type: "review", ...ref });
+        assert.equal((yield* read("watching")).pending, 0);
+        assert.lengthOf(prompts, 3);
+        yield* watches.change({ type: "pause", ...ref, paused: true });
+        assert.equal((yield* watches.change(initial).pipe(Effect.flip)).reason, "scope");
+      }).pipe(Effect.provide(layer)),
+  );
+  it.effect("isolates project mail by account and rejects invented evidence references", () =>
+    Effect.gen(function* () {
+      const { watches, read, inputs, reads, prompts } = yield* fixture(true);
+      const config = { ...projectConfig, accounts: [first, second] } as const;
+      const ref = { watchId: config.approvalId, botId: bot.id };
+      inputs.reply = [0, 1];
+      yield* watches.change({ ...start, config });
+      assert.deepEqual(reads, []);
+      yield* watches.change(feed("Rollout notes"));
+      const firstReview = yield* read("watching");
+      assert.deepEqual(
+        firstReview.details!.alerts[0]!.evidence.map((e) => e.kind),
+        ["issue", "thread", "gmail"],
+      );
+      assert.equal(firstReview.details?.waiting, 1);
+      assert.include(prompts[0]!, first);
+      assert.notInclude(prompts[0]!, second);
+      inputs.reply = [0, 77];
+      yield* watches.change({ type: "review", ...ref });
+      assert.equal((yield* read("watching")).pending, 1);
+      assert.lengthOf(prompts, 2);
+      assert.include(prompts[1]!, second);
+      assert.notInclude(prompts[1]!, first);
+      yield* watches.change({ type: "review", ...ref });
+      assert.equal((yield* read("watching")).pending, 1);
+      assert.include(prompts[2]!, first);
+      assert.notInclude(reads, unused);
+    }).pipe(Effect.provide(layer)),
+  );
   it.effect("keeps equal Gmail IDs in separate reviews and narrowed findings across restarts", () =>
     Effect.gen(function* () {
       const { watches, bots, reads, prompts, read, make } = yield* fixture();
