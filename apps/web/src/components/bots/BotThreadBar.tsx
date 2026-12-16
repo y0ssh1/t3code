@@ -1,0 +1,83 @@
+import { useAtomValue } from "@effect/atom-react";
+import { Link } from "@tanstack/react-router";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { BotIcon, CalendarClockIcon } from "lucide-react";
+import { lazy, Suspense, useState } from "react";
+import { T, useGT } from "gt-react";
+
+import { useEnvironmentQuery } from "~/state/query";
+import { serverEnvironment } from "~/state/server";
+import { Button } from "../ui/button";
+
+const Schedule = lazy(() => import("./BotSchedule"));
+
+export function BotThreadBar({
+  environmentId,
+  threadId,
+}: {
+  environmentId: EnvironmentId;
+  threadId: ThreadId;
+}) {
+  const gt = useGT();
+  const [editing, setEditing] = useState(false);
+  const allowed = useAtomValue(serverEnvironment.upsertScheduledTask.permissionAtom(environmentId));
+  const { data, error } = useEnvironmentQuery(
+    serverEnvironment.personalBots({ environmentId, input: { threadId } }),
+  );
+  const binding = data?.threads.find((t) => t.threadId === threadId);
+  const bot = data?.profiles.find((b) => b.id === binding?.botId);
+  const tasks = useEnvironmentQuery(
+    allowed && bot && !bot.archived
+      ? serverEnvironment.scheduledTasksLive({ environmentId, input: {} })
+      : null,
+  );
+  const task = tasks.data?.tasks.find((t) => t.threadId === threadId);
+  if (!bot || !binding)
+    return error || data ? (
+      <p className="mb-1.5 text-xs text-destructive" role="alert">
+        {error ?? gt`The bot source changed. Start a new request.`}
+      </p>
+    ) : null;
+  return (
+    <div className="mb-1 flex min-w-0 items-center gap-2 px-1 text-xs text-muted-foreground">
+      <Link
+        to="/bots"
+        search={{ machine: environmentId, bot: bot.id }}
+        className="flex min-w-0 items-center gap-1.5 hover:text-foreground"
+      >
+        <BotIcon className="size-3.5 shrink-0" />
+        <span className="truncate">{[bot.name, bot.gmail].filter(Boolean).join(" · ")}</span>
+      </Link>
+      <div className="ml-auto shrink-0">
+        {bot.archived ? (
+          <T>Bot archived</T>
+        ) : task ? (
+          <Link
+            to="/settings/scheduled-tasks"
+            search={{ environmentId, taskId: task.id }}
+            className="flex items-center gap-1 hover:text-foreground"
+          >
+            <CalendarClockIcon className="size-3.5" />
+            {task.enabled ? gt`Scheduled` : gt`Paused`}
+          </Link>
+        ) : allowed ? (
+          <Button variant="ghost" size="xs" disabled={!tasks.data} onClick={() => setEditing(true)}>
+            <CalendarClockIcon />
+            <T>Schedule a check</T>
+          </Button>
+        ) : null}
+      </div>
+      {editing && !bot.archived && (
+        <Suspense fallback={null}>
+          <Schedule
+            environmentId={environmentId}
+            threadId={threadId}
+            projectId={binding.projectId}
+            name={bot.name}
+            onClose={() => setEditing(false)}
+          />
+        </Suspense>
+      )}
+    </div>
+  );
+}

@@ -2564,6 +2564,25 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:signal-process",
       tag: WS_METHODS.serverSignalProcess,
     }),
+    personalBots: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:personal-bots:list",
+      tag: WS_METHODS.botsList,
+      staleTimeMs: 0,
+    }),
+    changeBot: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:personal-bots:change",
+      tag: WS_METHODS.botsChange,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    openBot: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:personal-bots:open",
+      tag: WS_METHODS.botsOpen,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ environmentId, input }) => JSON.stringify([environmentId, input.commandId]),
+      },
+    }),
     upsertScheduledTask: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:scheduled-task:upsert",
       tag: WS_METHODS.scheduledTasksUpsert,

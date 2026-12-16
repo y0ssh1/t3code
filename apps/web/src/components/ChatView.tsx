@@ -1,5 +1,6 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, useGT, useMessages, plural, part as gtPart } from "gt-react";
+import { BotThreadBar } from "./bots/BotThreadBar";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
 import {
   draftRuntimeModeLimitsInstance,
@@ -91,6 +92,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import {
   AuthOrchestrationOperateScope,
+  isBotThread,
   AuthSourceControlWriteScope,
   AuthPreviewOperateScope,
   AuthTerminalOperateScope,
@@ -4314,6 +4316,13 @@ export default function ChatView(props: ChatViewProps) {
                         : undefined
                     }
                   >
+                    {canOperateThread && isBotThread(activeThread.id) ? (
+                      <BotThreadBar
+                        key={activeThread.id}
+                        environmentId={activeThread.environmentId}
+                        threadId={activeThread.id}
+                      />
+                    ) : null}
                     <ChildThreadApprovals threadRef={activeThreadRef} />
                     <div className="relative">
                       <ComposerSurface.Shell contextRow={showComposerContextStrip}>

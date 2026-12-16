@@ -4,6 +4,7 @@ import { modelSelectionsEqual } from "@t3tools/shared/model";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import {
+  isBotThread,
   CommandId,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   findProviderHandoffAtRewindBoundary,
@@ -39,6 +40,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as EffectAcpErrors from "effect-acp/errors";
 
+import * as BotStore from "../bots/BotStore.ts";
 import * as ServerConfig from "../config.ts";
 import {
   CLAUDE_PROVIDER,
@@ -467,6 +469,7 @@ export const layer: Layer.Layer<
     const turnAnalytics = yield* ProviderUsageAnalytics.ProviderTurnAnalytics;
     const contextHandoffService = yield* ContextHandoffService.ContextHandoffServiceV2;
     const idAllocator = yield* IdAllocator.IdAllocatorV2;
+    const botStore = yield* BotStore.makeReader();
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const projects = yield* ProjectStore.ProjectStoreV2;
@@ -1865,7 +1868,11 @@ export const layer: Layer.Layer<
                 { subagentRunIds: stoppedRunIds },
               )).subagents,
             });
+      const botContext = isBotThread(threadId)
+        ? BotStore.botContext(yield* botStore.binding(threadId, projection.thread.projectId))
+        : "";
       const turnContext = [
+        botContext,
         !compactionMessageIds().has(run.userMessageId) &&
         previousTurnInterruptedOnFailure({ run, runs: projection.runs, providerTurns })
           ? SERVER_FAILURE_INTERRUPT_NOTE

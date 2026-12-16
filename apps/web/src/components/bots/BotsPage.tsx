@@ -1,0 +1,470 @@
+import { useAtomValue } from "@effect/atom-react";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
+import {
+  CommandId,
+  type BotChange,
+  type BotList,
+  type BotProfile,
+  type EnvironmentId,
+  type ModelSelection,
+  type ThreadId,
+} from "@t3tools/contracts";
+import { createModelSelection } from "@t3tools/shared/model";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { T, useGT } from "gt-react";
+import {
+  ArrowUpRightIcon,
+  BotIcon,
+  MailIcon,
+  MessageSquareIcon,
+  NotebookPenIcon,
+  PlusIcon,
+  RefreshCwIcon,
+} from "lucide-react";
+import { useState } from "react";
+import { isElectron } from "~/env";
+import { useEnvironmentSettings } from "~/hooks/useSettings";
+import { cn, randomUUID } from "~/lib/utils";
+import { getCustomModelOptionsByInstance } from "~/modelSelection";
+import { providerInstanceEntriesFor } from "~/providerInstances";
+import { useProjects, useQuietThreadShell } from "~/state/entities";
+import { useEnvironments, usePrimaryEnvironmentId } from "~/state/environments";
+import { useEnvironmentQuery } from "~/state/query";
+import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "~/state/server";
+import { useAtomCommand } from "~/state/use-atom-command";
+import { buildThreadRouteParams } from "~/threadRoutes";
+import { WorkspacePageContainer } from "../WorkspacePageContainer";
+import { WorkspacePageHeader } from "../WorkspacePageHeader";
+import { ProviderModelPicker } from "../chat/ProviderModelPicker";
+import { scheduledTaskDefaultModel } from "../settings/scheduledTasksSettings.logic";
+import { Button } from "../ui/button";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { SidebarInset } from "../ui/sidebar";
+import { Textarea } from "../ui/textarea";
+import { toastManager } from "../ui/toast";
+import { BotEditor } from "./BotEditor";
+
+export function BotsPage({
+  machine,
+  botId,
+}: {
+  machine: string | undefined;
+  botId: string | undefined;
+}) {
+  const gt = useGT();
+  const primary = usePrimaryEnvironmentId();
+  const { environments } = useEnvironments();
+  const available = environments.filter(
+    (e) =>
+      e.connection.phase === "connected" && e.serverConfig?.environment.capabilities.personalBots,
+  );
+  const selected = machine
+    ? available.find((e) => e.environmentId === machine)
+    : (available.find((e) => e.environmentId === primary) ?? available[0]);
+  const navigate = useNavigate();
+  return (
+    <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
+      <WorkspacePageHeader electron={isElectron}>
+        <h1 className="flex items-center gap-2 text-sm font-medium">
+          <BotIcon className="size-4 text-muted-foreground" />
+          <T>Bots</T>
+        </h1>
+        {available.length > 1 || (!selected && available.length > 0) ? (
+          <div className="ml-auto [-webkit-app-region:no-drag]">
+            <Select
+              value={selected?.environmentId ?? ""}
+              onValueChange={(id) => {
+                if (id) void navigate({ to: "/bots", search: { machine: id } });
+              }}
+            >
+              <SelectTrigger size="sm" aria-label={gt`Environment`}>
+                <SelectValue>{selected?.label ?? gt`Select environment`}</SelectValue>
+              </SelectTrigger>
+              <SelectPopup>
+                {available.map((env) => (
+                  <SelectItem key={env.environmentId} value={env.environmentId}>
+                    {env.label}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          </div>
+        ) : null}
+      </WorkspacePageHeader>
+      {selected ? (
+        <BotLibrary
+          key={selected.environmentId}
+          environmentId={selected.environmentId}
+          botId={botId}
+        />
+      ) : (
+        <WorkspacePageContainer>
+          <p className="text-sm text-muted-foreground">
+            <T>Connect to a server with bots enabled.</T>
+          </p>
+        </WorkspacePageContainer>
+      )}
+    </SidebarInset>
+  );
+}
+
+function BotLibrary({
+  environmentId,
+  botId,
+}: {
+  environmentId: EnvironmentId;
+  botId: string | undefined;
+}) {
+  const gt = useGT();
+  const navigate = useNavigate();
+  const canChange = useAtomValue(serverEnvironment.changeBot.permissionAtom(environmentId));
+  const library = useEnvironmentQuery(
+    canChange ? serverEnvironment.personalBots({ environmentId, input: {} }) : null,
+  );
+  const change = useAtomCommand(serverEnvironment.changeBot);
+  const [editor, setEditor] = useState<BotProfile | "new" | null>(null);
+  const [saving, setSaving] = useState(false);
+  const profiles = library.data?.profiles ?? [];
+  const active = profiles.filter((bot) => !bot.archived);
+  const archived = profiles.filter((bot) => bot.archived);
+  const bot = botId ? active.find((entry) => entry.id === botId) : active[0];
+  const select = (id?: string) =>
+    void navigate({
+      to: "/bots",
+      search: { machine: environmentId, ...(id ? { bot: id } : {}) },
+      replace: true,
+    });
+  const save = async (input: typeof BotChange.Type) => {
+    if (saving || !canChange) return;
+    setSaving(true);
+    const result = await change({ environmentId, input });
+    setSaving(false);
+    if (result._tag === "Failure") {
+      if (isAtomCommandInterrupted(result)) return;
+      const failure = squashAtomCommandFailure(result);
+      toastManager.add({
+        type: "error",
+        title: gt`Could not save bot`,
+        description: String(failure),
+      });
+      return;
+    }
+    setEditor(null);
+    library.refresh();
+    select(input.type === "archive" && input.archived ? undefined : result.value.botId);
+  };
+  return (
+    <div className="@container/bots scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto">
+      <WorkspacePageContainer width="expanded">
+        {!canChange ? (
+          <p className="text-sm text-muted-foreground">
+            <T>You need permission to operate threads on this server.</T>
+          </p>
+        ) : library.error ? (
+          <div className="flex items-center gap-2 text-sm">
+            <span role="alert">{library.error}</span>
+            <Button variant="outline" size="sm" onClick={library.refresh}>
+              <RefreshCwIcon />
+              <T>Retry</T>
+            </Button>
+          </div>
+        ) : !library.data ? (
+          <p className="text-sm text-muted-foreground">
+            <T>Loading bots…</T>
+          </p>
+        ) : (
+          <div className="grid min-w-0 gap-6 @3xl/bots:grid-cols-[minmax(12rem,15rem)_1fr] @3xl/bots:gap-10">
+            <nav className="min-w-0 space-y-3" aria-label={gt`Bots`}>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-muted-foreground">
+                  <T>My bots</T>
+                </span>
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  disabled={saving}
+                  onClick={() => setEditor("new")}
+                >
+                  <PlusIcon />
+                  <T>New bot</T>
+                </Button>
+              </div>
+              <div className="flex gap-1 overflow-x-auto pb-1 @3xl/bots:flex-col">
+                {active.map((profile) => {
+                  const Icon = profile.gmail ? MailIcon : BotIcon;
+                  return (
+                    <button
+                      type="button"
+                      key={profile.id}
+                      onClick={() => select(profile.id)}
+                      className={cn(
+                        "flex shrink-0 items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm hover:bg-accent/70 @3xl/bots:w-full",
+                        profile.id === bot?.id
+                          ? "bg-accent text-accent-foreground"
+                          : "text-muted-foreground",
+                      )}
+                      aria-current={profile.id === bot?.id ? "page" : undefined}
+                    >
+                      <Icon className="size-4 shrink-0" />
+                      <span className="min-w-0">
+                        <span className="block truncate font-medium">{profile.name}</span>
+                        {profile.gmail ? (
+                          <span className="block truncate text-xs text-muted-foreground">
+                            {profile.gmail}
+                          </span>
+                        ) : null}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              {archived.length > 0 && (
+                <details className="text-xs text-muted-foreground">
+                  <summary className="cursor-pointer">
+                    <T>Archived bots</T>
+                  </summary>
+                  {archived.map((b) => (
+                    <div key={b.id} className="mt-2 flex items-center justify-between gap-1">
+                      <span className="truncate">{b.name}</span>
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        disabled={saving}
+                        onClick={() => void save({ type: "archive", botId: b.id, archived: false })}
+                      >
+                        <T>Restore</T>
+                      </Button>
+                    </div>
+                  ))}
+                </details>
+              )}
+            </nav>
+            {bot ? (
+              <BotDetail
+                key={bot.id}
+                bot={bot}
+                environmentId={environmentId}
+                threads={library.data.threads.filter((t) => t.botId === bot.id)}
+                edit={() => setEditor(bot)}
+                refresh={library.refresh}
+              />
+            ) : (
+              <div className="space-y-3 py-8 text-center text-sm">
+                <BotIcon className="mx-auto size-8 text-muted-foreground" />
+                <p>
+                  {active.length
+                    ? gt`Select a bot.`
+                    : gt`Give a bot a purpose and a source. Each request gets its own thread.`}
+                </p>
+                {!active.length && (
+                  <Button onClick={() => setEditor("new")}>
+                    <PlusIcon />
+                    <T>New bot</T>
+                  </Button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </WorkspacePageContainer>
+      {editor !== null && (
+        <BotEditor
+          environmentId={environmentId}
+          bot={editor === "new" ? null : editor}
+          busy={saving}
+          onSave={(input) => void save(input)}
+          onClose={() => setEditor(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+function BotDetail({
+  environmentId,
+  bot,
+  threads,
+  edit,
+  refresh,
+}: {
+  environmentId: EnvironmentId;
+  bot: BotProfile;
+  threads: typeof BotList.Type.threads;
+  edit: () => void;
+  refresh: () => void;
+}) {
+  const gt = useGT();
+  const navigate = useNavigate();
+  const open = useAtomCommand(serverEnvironment.openBot);
+  const allowed = useAtomValue(serverEnvironment.openBot.permissionAtom(environmentId));
+  const providers =
+    useAtomValue(serverEnvironment.providersValueAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS;
+  const settings = useEnvironmentSettings(environmentId);
+  const project =
+    useProjects().find(
+      (p) => p.environmentId === environmentId && p.workspaceRoot === bot.workspaceRoot,
+    ) ?? null;
+  const entries = providerInstanceEntriesFor(providers, settings, project?.id ?? null);
+  const [selection, setSelection] = useState<ModelSelection | null>(null);
+  const model =
+    selection ??
+    scheduledTaskDefaultModel(
+      settings,
+      project,
+      bot.gmail ? entries.filter((e) => e.driverKind === "codex") : entries,
+    );
+  const [request, setRequest] = useState("");
+  const [busy, setBusy] = useState(false);
+  const disabled = !allowed || busy || !model;
+  const openThread = async (review: boolean) => {
+    if (disabled || !model) return;
+    setBusy(true);
+    const prompt =
+      request.trim() ||
+      gt`Check this bot's sources for new information. Report what needs attention and suggest next steps here. Do not send or change anything.`;
+    const result = await open({
+      environmentId,
+      input: {
+        commandId: CommandId.make(randomUUID()),
+        botId: bot.id,
+        modelSelection: model,
+        ...(review ? { request: prompt } : {}),
+      },
+    });
+    setBusy(false);
+    refresh();
+    if (result._tag === "Failure") {
+      if (!isAtomCommandInterrupted(result))
+        toastManager.add({
+          type: "error",
+          title: gt`Could not open bot thread`,
+          description: String(squashAtomCommandFailure(result)),
+        });
+      return;
+    }
+    await navigate({
+      to: "/$environmentId/$threadId",
+      params: buildThreadRouteParams(scopeThreadRef(environmentId, result.value.threadId)),
+    });
+  };
+  const recent = [...threads].reverse().slice(0, 5);
+  return (
+    <div className="min-w-0 space-y-6">
+      <section className="space-y-3">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0 space-y-1">
+            <h2 className="text-xl font-semibold wrap-anywhere">{bot.name}</h2>
+            {bot.gmail && (
+              <div className="flex items-center gap-1.5 text-sm text-muted-foreground">
+                <MailIcon className="size-3.5 shrink-0" />
+                <span className="wrap-anywhere">{bot.gmail}</span>
+              </div>
+            )}
+          </div>
+          <Button size="sm" variant="outline" disabled={busy} onClick={edit}>
+            <NotebookPenIcon />
+            <T>Purpose and memory</T>
+          </Button>
+        </div>
+        {bot.purpose && (
+          <p className="text-sm whitespace-pre-wrap text-muted-foreground wrap-anywhere">
+            {bot.purpose}
+          </p>
+        )}
+        <Textarea
+          value={request}
+          rows={2}
+          maxLength={5000}
+          aria-label={gt`New request`}
+          onChange={(event) => setRequest(event.target.value)}
+          placeholder={gt`What should I check in a new thread?`}
+        />
+        <div className="flex flex-wrap items-center gap-2">
+          {model ? (
+            <ProviderModelPicker
+              environmentId={environmentId}
+              disabled={busy}
+              activeInstanceId={model.instanceId}
+              model={model.model}
+              lockedProvider={null}
+              instanceEntries={entries}
+              modelOptionsByInstance={getCustomModelOptionsByInstance(
+                settings,
+                providers,
+                model.instanceId,
+                model.model,
+              )}
+              isComposerOwned={false}
+              onInstanceModelChange={(instance, slug) =>
+                setSelection(createModelSelection(instance, slug))
+              }
+            />
+          ) : (
+            <span className="text-xs text-muted-foreground">
+              {bot.gmail ? gt`Connect Codex to use Gmail.` : gt`Connect a provider to start.`}
+            </span>
+          )}
+          <div className="ml-auto flex flex-wrap gap-2">
+            {!request.trim() && (
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={disabled}
+                onClick={() => void openThread(false)}
+              >
+                <PlusIcon />
+                <T>Empty thread</T>
+              </Button>
+            )}
+            <Button size="sm" disabled={disabled} onClick={() => void openThread(true)}>
+              {busy
+                ? gt`Opening…`
+                : request.trim()
+                  ? gt`Start request`
+                  : bot.gmail
+                    ? gt`Check mail`
+                    : gt`Check updates`}
+              <ArrowUpRightIcon />
+            </Button>
+          </div>
+        </div>
+      </section>
+      {recent.length > 0 && (
+        <section className="space-y-2">
+          <h3 className="text-sm font-medium">
+            <T>Recent requests</T>
+          </h3>
+          {recent.map((t) => (
+            <RecentRequest key={t.threadId} threadId={t.threadId} environmentId={environmentId} />
+          ))}
+        </section>
+      )}
+    </div>
+  );
+}
+
+function RecentRequest({
+  threadId,
+  environmentId,
+}: {
+  threadId: ThreadId;
+  environmentId: EnvironmentId;
+}) {
+  const ref = scopeThreadRef(environmentId, threadId);
+  const shell = useQuietThreadShell(ref);
+  if (!shell || shell.archivedAt || shell.deletedAt) return null;
+  return (
+    <Link
+      to="/$environmentId/$threadId"
+      params={buildThreadRouteParams(ref)}
+      className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
+    >
+      <MessageSquareIcon className="size-3.5 shrink-0" />
+      <span className="truncate">{shell.title}</span>
+    </Link>
+  );
+}

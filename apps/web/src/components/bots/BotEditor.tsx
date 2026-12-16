@@ -1,0 +1,186 @@
+import { useState } from "react";
+import { T, useGT } from "gt-react";
+import * as Schema from "effect/Schema";
+import {
+  BotSources,
+  type BotChange,
+  type BotProfile,
+  type EnvironmentId,
+} from "@t3tools/contracts";
+import { useProjects } from "~/state/entities";
+import { Button } from "../ui/button";
+import {
+  Dialog,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "../ui/dialog";
+import { Input } from "../ui/input";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { Textarea } from "../ui/textarea";
+
+const validSources = Schema.is(BotSources);
+
+export function BotEditor({
+  environmentId,
+  bot,
+  busy,
+  onSave,
+  onClose,
+}: {
+  environmentId: EnvironmentId;
+  bot: BotProfile | null;
+  busy: boolean;
+  onSave: (change: typeof BotChange.Type) => void;
+  onClose: () => void;
+}) {
+  const gt = useGT();
+  const projects = useProjects().filter(
+    (p) => p.environmentId === environmentId && p.archivedAt == null,
+  );
+  const [name, setName] = useState("");
+  const [gmail, setGmail] = useState("");
+  const [workspace, setWorkspace] = useState("");
+  const [purpose, setPurpose] = useState(bot?.purpose ?? "");
+  const [memory, setMemory] = useState(bot?.memory ?? "");
+  const notes = {
+    ...(purpose.trim() ? { purpose: purpose.trim() } : {}),
+    ...(memory.trim() ? { memory: memory.trim() } : {}),
+  };
+  const sources = {
+    name: name.trim(),
+    ...notes,
+    ...(gmail.trim() ? { gmail: gmail.trim() } : {}),
+  };
+  const projectId = projects.find((p) => p.id === workspace)?.id;
+  const valid = bot || (validSources(sources) && (!workspace || projectId));
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !busy) onClose();
+      }}
+      disablePointerDismissal
+    >
+      <DialogPopup className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{bot ? bot.name : gt`New bot`}</DialogTitle>
+        </DialogHeader>
+        <DialogPanel>
+          <div className="space-y-4 text-sm">
+            {!bot && (
+              <>
+                <label className="grid gap-1.5">
+                  <T>Name</T>
+                  <Input
+                    value={name}
+                    maxLength={80}
+                    placeholder={gt`For example, client follow-ups`}
+                    onChange={(e) => setName(e.target.value)}
+                  />
+                </label>
+                <label className="grid gap-1.5">
+                  <T>Gmail account</T>
+                  <Input
+                    type="email"
+                    value={gmail}
+                    placeholder={gt`An address already connected to Codex`}
+                    onChange={(e) => setGmail(e.target.value)}
+                  />
+                </label>
+                <div className="grid gap-1.5">
+                  <label htmlFor="bot-workspace">
+                    <T>Workspace</T>
+                  </label>
+                  <Select value={workspace} onValueChange={(value) => setWorkspace(value ?? "")}>
+                    <SelectTrigger id="bot-workspace">
+                      <SelectValue>
+                        {projects.find((p) => p.id === workspace)?.title ??
+                          gt`Separate folder for this bot`}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectPopup>
+                      <SelectItem value="">
+                        <T>Separate folder for this bot</T>
+                      </SelectItem>
+                      {projects.map((p) => (
+                        <SelectItem key={p.id} value={p.id}>
+                          {p.title}
+                        </SelectItem>
+                      ))}
+                    </SelectPopup>
+                  </Select>
+                </div>
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  <T>
+                    Sources guide the model. They do not change account permissions. Use a new bot
+                    to switch accounts.
+                  </T>
+                </p>
+              </>
+            )}
+            <label className="grid gap-1.5">
+              <T>Purpose</T>
+              <Textarea
+                rows={2}
+                value={purpose}
+                maxLength={1500}
+                onChange={(e) => setPurpose(e.target.value)}
+                placeholder={gt`What should this bot check?`}
+              />
+            </label>
+            <label className="grid gap-1.5">
+              <T>Bot memory</T>
+              <Textarea
+                rows={4}
+                value={memory}
+                maxLength={4000}
+                onChange={(e) => setMemory(e.target.value)}
+                placeholder={gt`Add names, definitions or review criteria to remember.`}
+              />
+            </label>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              <T>
+                Only these notes carry over to other requests for this bot. They are included with
+                each turn. Keep credentials out.
+              </T>
+            </p>
+          </div>
+        </DialogPanel>
+        <DialogFooter>
+          {bot ? (
+            <div className="mr-auto">
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={busy}
+                onClick={() => onSave({ type: "archive", botId: bot.id, archived: true })}
+              >
+                <T>Archive bot</T>
+              </Button>
+            </div>
+          ) : null}
+          <Button size="sm" variant="outline" disabled={busy} onClick={onClose}>
+            <T>Cancel</T>
+          </Button>
+          <Button
+            size="sm"
+            disabled={!valid || busy}
+            onClick={() => {
+              if (!valid) return;
+              onSave(
+                bot
+                  ? { type: "notes", botId: bot.id, ...notes }
+                  : { type: "create", ...sources, ...(projectId ? { projectId } : {}) },
+              );
+            }}
+          >
+            <T>Save</T>
+          </Button>
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
+  );
+}
