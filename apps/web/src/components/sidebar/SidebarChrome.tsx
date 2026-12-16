@@ -1,4 +1,10 @@
-import { ArrowLeftIcon, ArrowRightIcon, ChartNoAxesColumnIcon, SettingsIcon } from "lucide-react";
+import {
+  BotIcon,
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  ChartNoAxesColumnIcon,
+  SettingsIcon,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import { T, useGT } from "gt-react";
 import { memo } from "react";
@@ -13,6 +19,7 @@ import {
   useCanNavigateHistory,
   type HistoryDirection,
 } from "../../navigationHistory";
+import { useServerConfigs } from "../../state/entities";
 import { hasMcpFailuresAtom } from "../../state/presentation";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { cn } from "../../lib/utils";
@@ -238,6 +245,9 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const hasMcpFailures = useAtomValue(hasMcpFailuresAtom);
   const pullRequestsSupported = usePullRequestsSupported();
   const issuesSupported = useIssuesSupported();
+  const botsSupported = [...useServerConfigs().values()].some(
+    (config) => config?.environment.capabilities.personalBots,
+  );
   const [hiddenEntries] = useHiddenNavigationEntries();
   const closeMobileSidebar = () => {
     if (isMobile) {
@@ -306,6 +316,16 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
               icon={<PullRequestGlyph.pullRequest />}
               label={gt`Pull requests`}
               onClick={handlePullRequestsClick}
+            />
+          ) : null}
+          {botsSupported ? (
+            <SidebarUtilityItem
+              icon={<BotIcon />}
+              label={gt`Bots`}
+              onClick={() => {
+                closeMobileSidebar();
+                void navigate({ to: "/bots" });
+              }}
             />
           ) : null}
           {issuesSupported && !hiddenEntries.includes("issues") ? (

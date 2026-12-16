@@ -1,4 +1,5 @@
 import {
+  isBotThread,
   CommandId,
   MessageId,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
@@ -55,6 +56,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import * as PersonalBots from "../bots/PersonalBots.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as Metrics from "../observability/Metrics.ts";
@@ -550,6 +552,7 @@ export const layer = Layer.effect(
     const scheduler = yield* Scheduler.Scheduler;
     const readWebhookOrigin = yield* ScheduledTaskWebhookOrigin;
     const managedPolicy = yield* ManagedPolicy.ManagedPolicy;
+    const bots = yield* Effect.serviceOption(PersonalBots.PersonalBots);
     const processRunner = yield* Effect.serviceOption(ProcessRunner.ProcessRunner);
     // Scratch, and a plain folder holding no repository, cannot hold a worktree; a plain
     // folder that holds repositories gets a task folder, as a hand-started thread does.
@@ -1465,9 +1468,33 @@ export const layer = Layer.effect(
             return { task: active, threadId: null, dispatchFailed: false };
           }
         }
+        let botDetails = "";
+        const checksBot =
+          trigger === "scheduled" && active.threadId !== null && isBotThread(active.threadId);
+        if (checksBot) {
+          const result = Option.isSome(bots)
+            ? yield* bots.value.checkSchedule(active, startedAt).pipe(Effect.result)
+            : undefined;
+          if (!result || result._tag === "Failure" || result.success === null) {
+            yield* rescheduleMissedRun(
+              active,
+              DateTime.max(startedAt, yield* localNow),
+              "bot review skipped",
+              !result
+                ? "Bot unavailable."
+                : result._tag === "Failure"
+                  ? result.failure.message
+                  : undefined,
+            );
+            return { task: active, threadId: null, dispatchFailed: false };
+          }
+          botDetails = result.success;
+        }
         // A pause or edit while the checks above awaited wins; the next poll reads the saved task.
         if (
-          (checksQueuedRun || (trigger === "scheduled" && active.gateScript !== undefined)) &&
+          (checksBot ||
+            checksQueuedRun ||
+            (trigger === "scheduled" && active.gateScript !== undefined)) &&
           (yield* findTask(active.id))?.updatedAt !== active.updatedAt
         ) {
           return { task: active, threadId: null, dispatchFailed: false };
@@ -1511,7 +1538,9 @@ export const layer = Layer.effect(
             : `${active.id}:webhook:${webhook.deliveryId}`;
         const commandId = CommandId.make(`scheduled-task:${fireKey}`);
         const messageId = MessageId.make(`scheduled-task-message:${fireKey}`);
-        const prompt = webhook?.prompt ?? active.prompt;
+        const prompt = botDetails
+          ? `${botDetails}\n${active.prompt}`
+          : (webhook?.prompt ?? active.prompt);
         const threadMode = scheduledTaskThreadMode(active);
 
         const boundThreadId = active.threadId === null ? null : ThreadId.make(active.threadId);

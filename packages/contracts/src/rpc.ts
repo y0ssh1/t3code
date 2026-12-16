@@ -1,4 +1,13 @@
 import {
+  BotError,
+  BotList,
+  BotListInput,
+  BotChange,
+  BotOpenInput,
+  BotProjectInput,
+  BotThread,
+} from "./bots.ts";
+import {
   OrchestrationV2SearchThreadError,
   OrchestrationV2SearchThreadInput,
   OrchestrationV2SearchThreadResult,
@@ -747,6 +756,9 @@ export const WS_METHODS = {
   pullRequestsSetLabels: "pullRequests.setLabels",
 
   // Issue tracking methods
+  botsList: "bots.list",
+  botsChange: "bots.change",
+  botsOpen: "bots.open",
   issuesList: "issues.list",
   issuesDetail: "issues.detail",
   issuesSummaries: "issues.summaries",
@@ -1574,6 +1586,23 @@ const WsPullRequestsSetLabelsRpc = Rpc.make(WS_METHODS.pullRequestsSetLabels, {
   payload: PullRequestLabelChangeInput,
   success: Schema.Void,
   error: PullRequestRpcError,
+});
+
+const BotRpcError = Schema.Union([BotError, EnvironmentAuthorizationError]);
+const WsBotsListRpc = Rpc.make(WS_METHODS.botsList, {
+  payload: BotListInput,
+  success: BotList,
+  error: BotRpcError,
+});
+const WsBotsChangeRpc = Rpc.make(WS_METHODS.botsChange, {
+  payload: BotChange,
+  success: BotProjectInput,
+  error: BotRpcError,
+});
+const WsBotsOpenRpc = Rpc.make(WS_METHODS.botsOpen, {
+  payload: BotOpenInput,
+  success: BotThread,
+  error: BotRpcError,
 });
 
 const IssueRpcError = Schema.Union([
@@ -2706,6 +2735,9 @@ export class RpcScopeAuthorization extends RpcMiddleware.Service<RpcScopeAuthori
 ) {}
 
 export const WsRpcGroup = RpcGroup.make(
+  WsBotsListRpc,
+  WsBotsChangeRpc,
+  WsBotsOpenRpc,
   WsIssuesListRpc,
   WsIssuesSummariesRpc,
   WsIssuesDetailRpc,

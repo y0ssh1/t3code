@@ -2027,6 +2027,23 @@ function OpenCommandPaletteDialog(props: {
 
   if (
     environments.some(
+      (environment) => environment.serverConfig?.environment.capabilities.personalBots,
+    )
+  ) {
+    actionItems.push({
+      kind: "action",
+      value: "action:bots",
+      searchTerms: ["bots", "bot", "gmail", "github projects"],
+      title: gt`Open bots`,
+      icon: <BotIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await navigate({ to: "/bots" });
+      },
+    });
+  }
+
+  if (
+    environments.some(
       (environment) => environment.serverConfig?.environment.capabilities.issues === true,
     )
   ) {
