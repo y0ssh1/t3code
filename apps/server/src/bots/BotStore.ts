@@ -169,6 +169,11 @@ export const makeReader = Effect.fn("BotStore.makeReader")(function* () {
         return yield* new BotError({ reason: "scope" });
       return { profile: { ...profile, gmail: thread.mailbox }, thread };
     }
+    if (thread.insightTopic && thread.issueUrl) {
+      const { gmail: _gmail, gmailLinkId: _link, ...project } = profile;
+      const scoped: Profile = project;
+      return { profile: scoped, thread };
+    }
     return { profile, thread };
   });
   return { read, binding, filePath };

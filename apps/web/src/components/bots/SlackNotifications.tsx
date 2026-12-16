@@ -12,6 +12,7 @@ import {
   hasNotificationSound,
   playNotificationSound,
 } from "~/threadNotifications";
+import { ProjectFeed } from "./ProjectFeed";
 import { toastManager } from "../ui/toast";
 
 function useWatchSummary(environmentId: EnvironmentId, personal: boolean) {
@@ -118,7 +119,14 @@ function EnvironmentNotifications({
       }
     }
   }, [environmentId, gt, personal, router, watches]);
-  return null;
+  if (!personal) return null;
+  return (
+    watches?.map((watch) =>
+      "feed" in watch && watch.feed ? (
+        <ProjectFeed key={watch.watchId} host={environmentId} watch={watch} />
+      ) : null,
+    ) ?? null
+  );
 }
 
 export function SlackNotifications({ badge = false }: { badge?: boolean }) {

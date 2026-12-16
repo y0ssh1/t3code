@@ -5,6 +5,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   botMailUrl,
+  botIssueUrl,
   type BotProfile,
   type BotList,
   type BotInsight,
@@ -13,13 +14,17 @@ import {
   type EnvironmentId,
   type BotOpenInput,
 } from "@t3tools/contracts";
-import { useNavigate } from "@tanstack/react-router";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { buildThreadRouteParams } from "~/threadRoutes";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { T, useGT, useLocale } from "gt-react";
 import {
   ArrowUpRightIcon,
   CheckIcon,
   ExternalLinkIcon,
   MailIcon,
+  MessageSquareIcon,
+  CircleDotIcon,
   PauseIcon,
   PlayIcon,
   RadioIcon,
@@ -41,6 +46,7 @@ import {
   DialogPanel,
   DialogFooter,
 } from "../ui/dialog";
+import { useProjectGrant } from "./ProjectFeed";
 import { WatchSetup } from "./WatchSetup";
 
 export function WatchInbox({
@@ -67,7 +73,8 @@ export function WatchInbox({
     allowed ? serverEnvironment.botWatches({ environmentId, input: { botId: bot.id } }) : null,
   );
   const change = useAtomCommand(serverEnvironment.changeBotWatch);
-  const [dialog, setDialog] = useState<"setup" | "stop" | null>(null);
+  const [grant, setGrant] = useProjectGrant(environmentId, bot.id);
+  const [dialog, setDialog] = useState<"setup" | "compare" | "stop" | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
   const busy = disabled || pending;
@@ -85,6 +92,11 @@ export function WatchInbox({
       if (!isAtomCommandInterrupted(result)) setError(String(squashAtomCommandFailure(result)));
       return;
     }
+    if (input.type === "start" && input.config.kind === "project") {
+      const [first, ...rest] = input.config.projects;
+      setGrant({ watchId: input.config.approvalId, projects: [first, ...rest] });
+    }
+    if (input.type === "stop" && grant?.watchId === input.watchId) setGrant(null);
     setDialog(null);
   };
   const watch = query.data?.[0];
@@ -103,6 +115,14 @@ export function WatchInbox({
       </p>
     );
   if (!watch || !details) {
+    const choose = (kind: "setup" | "compare") => {
+      void navigate({
+        to: "/bots",
+        search: { machine: environmentId, bot: bot.id },
+        replace: true,
+      });
+      show(kind);
+    };
     return (
       <section className="flex flex-wrap items-center justify-between gap-3 border-y border-border/70 py-4">
         <div className="space-y-1 text-sm">
@@ -110,26 +130,35 @@ export function WatchInbox({
             <T>Not watching</T>
           </h3>
           <p className="text-xs text-muted-foreground">
-            <T>Get suggestions when new mail needs your attention.</T>
+            {bot.githubProject ? (
+              <T>Check for gaps between issues, T3 conversations and email.</T>
+            ) : (
+              <T>Get suggestions when new mail needs your attention.</T>
+            )}
           </p>
         </div>
-        <Button
-          size="sm"
-          disabled={busy}
-          onClick={() => {
-            void navigate({
-              to: "/bots",
-              search: { machine: environmentId, bot: bot.id },
-              replace: true,
-            });
-            show("setup");
-          }}
-        >
-          <RadioIcon />
-          <T>Watch Gmail</T>
-        </Button>
-        {dialog === "setup" && (
+        <div className="flex flex-wrap gap-2">
+          {bot.gmail && (
+            <Button
+              size="sm"
+              variant={bot.githubProject ? "outline" : "default"}
+              disabled={busy}
+              onClick={() => choose("setup")}
+            >
+              <RadioIcon />
+              <T>Watch Gmail</T>
+            </Button>
+          )}
+          {bot.githubProject && (
+            <Button size="sm" disabled={busy} onClick={() => choose("compare")}>
+              <RadioIcon />
+              <T>Watch project</T>
+            </Button>
+          )}
+        </div>
+        {(dialog === "setup" || dialog === "compare") && (
           <WatchSetup
+            comparison={dialog === "compare"}
             bot={bot}
             environmentId={environmentId}
             busy={busy}
@@ -154,15 +183,18 @@ export function WatchInbox({
     day: "numeric",
   });
   const number = new Intl.NumberFormat(locale);
+  const waiting = watch.status === "sources";
   const issue =
-    watch.status === "gmail"
-      ? gt`Check the connection for the unavailable Gmail accounts.`
-      : watch.status === "analysis" || watch.status === "failed"
-        ? gt`Check your local Codex model and connection. The bot will retry.`
-        : watch.status === "scope"
-          ? gt`The sources have changed. Stop this watch and select them again.`
-          : null;
-  const disabledReview = busy || checking || paused;
+    watch.status === "access"
+      ? gt`Check GitHub Project access on this server.`
+      : watch.status === "gmail"
+        ? gt`Check the connection for the unavailable Gmail accounts.`
+        : watch.status === "analysis" || watch.status === "failed"
+          ? gt`Check your local Codex model and connection. The bot will retry.`
+          : watch.status === "scope"
+            ? gt`The sources have changed. Stop this watch and select them again.`
+            : null;
+  const disabledReview = busy || checking || paused || waiting;
   const row = (alert: BotInsight) => {
     const linked = threads.some(
       (t) => t.insightTopic === alert.topic && t.insightVersion === alert.version,
@@ -175,7 +207,33 @@ export function WatchInbox({
           {alert.action}
         </p>
         {alert.evidence.map((e) => {
-          const url = botMailUrl(e.address, e.messageId);
+          const linkClass =
+            "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 py-0.5 text-xs text-muted-foreground hover:text-foreground hover:underline";
+          const at = <time dateTime={e.at}>{clock.format(Date.parse(e.at))}</time>;
+          if (e.kind === "thread") {
+            const project =
+              config.kind === "project"
+                ? config.projects.find(
+                    (p) => p.environmentId === e.environmentId && p.projectId === e.projectId,
+                  )
+                : undefined;
+            const target = scopeThreadRef(e.environmentId, e.threadId);
+            return (
+              <Link
+                key={`${e.environmentId}:${e.threadId}`}
+                to="/$environmentId/$threadId"
+                params={buildThreadRouteParams(target)}
+                className={linkClass}
+              >
+                <MessageSquareIcon className="size-3.5" />
+                {project && <span className="truncate">{project.name}</span>}
+                <span className="min-w-0 truncate">{e.title}</span>
+                {at}
+                <ArrowUpRightIcon className="size-3" />
+              </Link>
+            );
+          }
+          const url = e.kind === "issue" ? botIssueUrl(e) : botMailUrl(e.address, e.messageId);
           return (
             <a
               key={url}
@@ -184,12 +242,18 @@ export function WatchInbox({
                 event.preventDefault();
                 void openLink(url, { event }).catch(console.error);
               }}
-              className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground hover:text-foreground hover:underline"
+              className={linkClass}
             >
-              <MailIcon className="size-3.5" />
-              <span className="wrap-anywhere">{e.address}</span>
-              <span className="min-w-0 truncate">{e.subject}</span>
-              <time dateTime={e.at}>{clock.format(Date.parse(e.at))}</time>
+              {e.kind === "issue" ? (
+                <CircleDotIcon className="size-3.5" />
+              ) : (
+                <MailIcon className="size-3.5" />
+              )}
+              <span className="wrap-anywhere">
+                {e.kind === "issue" ? `${e.repository}#${e.number}` : e.address}
+              </span>
+              <span className="min-w-0 truncate">{e.kind === "issue" ? e.title : e.subject}</span>
+              {at}
               <ExternalLinkIcon className="size-3" />
             </a>
           );
@@ -222,16 +286,20 @@ export function WatchInbox({
       <div className="space-y-3 border-y border-border/70 py-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
-            <Badge variant={paused ? "secondary" : issue ? "warning" : "success"}>
+            <Badge variant={paused || waiting ? "secondary" : issue ? "warning" : "success"}>
               {paused
                 ? gt`Paused`
-                : issue
-                  ? gt`Needs attention`
-                  : checking
-                    ? gt`Checking…`
-                    : gt`Active`}
+                : waiting
+                  ? gt`Waiting for T3`
+                  : issue
+                    ? gt`Needs attention`
+                    : checking
+                      ? gt`Checking…`
+                      : gt`Active`}
             </Badge>
-            <span className="font-medium wrap-anywhere">{config.accounts.join(" · ")}</span>
+            <span className="font-medium wrap-anywhere">
+              {config.kind === "project" ? gt`Project review` : config.accounts.join(" · ")}
+            </span>
           </div>
           <div className="flex flex-wrap gap-1">
             {!paused && (
@@ -260,6 +328,26 @@ export function WatchInbox({
             </Button>
           </div>
         </div>
+        {config.kind === "project" && (
+          <div className="space-y-1 text-xs text-muted-foreground wrap-anywhere">
+            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+              <MessageSquareIcon className="size-3.5 shrink-0" />
+              {config.projects.map((p) => `${p.name} (${p.machine})`).join(" · ")}
+            </div>
+            <div className="flex flex-wrap items-center gap-x-1.5">
+              <MailIcon className="size-3.5 shrink-0" />
+              {config.accounts.join(" · ") || gt`No email selected`}
+            </div>
+            {waiting && (
+              <p role="status">
+                <T>Keep the client that started this watch connected to all selected projects.</T>
+              </p>
+            )}
+            {details.syncedAt && (
+              <p>{gt`T3 threads · ${{ count: details.threadCount ?? 0 }} · Synced ${{ time: clock.format(Date.parse(details.syncedAt)) }}`}</p>
+            )}
+          </div>
+        )}
         <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
           {details.checkedAt && (
             <span>{gt`Last checked ${{ time: clock.format(Date.parse(details.checkedAt)) }}`}</span>
@@ -302,9 +390,11 @@ export function WatchInbox({
           <div className="divide-y divide-border/60">{active.map(row)}</div>
         ) : (
           <p className="py-4 text-sm text-muted-foreground">
-            {paused
-              ? gt`When you resume, only new messages will be checked.`
-              : gt`New requests that need a response will appear here. Open a thread to work on one.`}
+            {config.kind === "project"
+              ? gt`Suggested changes and discrepancies will appear here with their sources.`
+              : paused
+                ? gt`When you resume, only new messages will be checked.`
+                : gt`New requests that need a response will appear here. Open a thread to work on one.`}
           </p>
         )}
       </div>

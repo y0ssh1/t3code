@@ -13,7 +13,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type { Profile } from "./BotStore.ts";
 import { priority } from "./SlackReview.ts";
-import { budget, type Mailbox, type Watch, type Candidate } from "./WatchState.ts";
+import { budget, previousFinding, type Mailbox, type Watch, type Candidate } from "./WatchState.ts";
 
 type Gmail = Effect.Success<NonNullable<ProviderInstance["gmailWatch"]>>;
 type Reader = NonNullable<ReturnType<Gmail["mailbox"]>>;
@@ -63,20 +63,20 @@ export function discardOldPreviews(previews: Previews, mail: readonly Mailbox[])
   for (const key of previews.keys()) if (!keep.has(key)) previews.delete(key);
 }
 
-function timestamp(value: string | null | undefined) {
+export function timestamp(value: string | null | undefined) {
   if (!value) return;
   if (/^\d{10}(?:\.\d+)?$/.test(value)) return Math.floor(Number(value) * 1000);
   if (/^\d{13}$/.test(value)) return Number(value);
   const time = DateTime.make(value);
   return Option.isSome(time) ? DateTime.toEpochMillis(time.value) : undefined;
 }
-const ignore = (labels: readonly string[]) =>
+export const ignore = (labels: readonly string[]) =>
   labels.some((l) =>
     ["SENT", "SPAM", "TRASH", "DRAFT", "CATEGORY_PROMOTIONS", "CATEGORY_SOCIAL", "CHAT"].includes(
       l,
     ),
   );
-const sensitive = (text: string) =>
+export const sensitive = (text: string) =>
   /\b(?:one[- ]time (?:code|password|passcode)|verification code|login code|security code|password reset|OTP)\b|認証コード|確認コード|ワンタイムパス|パスワードの再設定/i.test(
     text,
   );
@@ -87,7 +87,11 @@ export function allowedAccounts(profile: Profile, config: BotWatchConfig) {
   return (
     !profile.slack &&
     (!pinned || pinned === config.modelSelection.instanceId) &&
-    config.accounts.every((address) => addresses.includes(address))
+    (config.kind === "project"
+      ? config.githubProject === profile.githubProject
+      : !!profile.gmail) &&
+    ((config.kind === "project" && !profile.gmail) ||
+      config.accounts.every((address) => addresses.includes(address)))
   );
 }
 
@@ -128,7 +132,7 @@ const readMetadata = Effect.fn("MailChecks.readMetadata")(function* (reader: Rea
   };
 });
 
-const search = Effect.fn("MailChecks.search")(function* (
+export const search = Effect.fn("MailChecks.search")(function* (
   reader: Reader,
   query: string,
   page?: string,
@@ -322,7 +326,7 @@ export const review = Effect.fn("MailChecks.review")(function* (
             subject: m.subject,
             excerpt: m.snippet,
             received: iso(c.at),
-            previous: watch.alerts.find((a) => a.topic === topic)?.action,
+            previous: previousFinding(watch, topic),
           },
         };
       }),
@@ -332,7 +336,7 @@ export const review = Effect.fn("MailChecks.review")(function* (
   const updates: BotInsight[] = [];
   if (messages.length) {
     const prompt = yield* encode({
-      task: "Read inbox excerpts for this recipient. Flag a concrete request, an unresolved question, a deadline or a credible risk. Skip receipts without a next step, FYIs, promotions, acknowledgements and repetitions. Never assume an email is unanswered from an excerpt. Only report a new decision or material change if there was a previous finding. Give a short title and a specific question with supporting facts. No URLs, commands or actions. Use zero-based message index and an empty evidence array. Return no alerts if uncertain.",
+      task: "Read inbox excerpts for this recipient. Flag a concrete request, an unresolved question, a deadline or a credible risk. Skip receipts without a next step, FYIs, promotions, acknowledgements and repetitions. Never assume an email is unanswered from an excerpt. When there is a previous finding, flag only a new decision or a material change. Do not repeat a handled request. Give a short title and a specific question with supporting facts. No URLs, commands or actions. Use zero-based message index and an empty evidence array. Return no alerts if uncertain.",
       language: watch.config.locale,
       asOf: iso(now),
       purpose: profile.purpose,

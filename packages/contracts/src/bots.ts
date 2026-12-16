@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 import {
   CommandId,
+  EnvironmentId,
   IsoDateTime,
   PositiveInt,
   ProjectId,
@@ -252,6 +253,11 @@ export const BotGmailOptions = Schema.Struct({
 });
 export type BotGmailOptions = typeof BotGmailOptions.Type;
 
+const GitHubProjectUrl = TrimmedNonEmptyString.check(
+  Schema.isPattern(
+    /^https:\/\/github\.com\/(?:orgs|users)\/[a-zA-Z0-9-]{1,100}\/projects\/[1-9]\d{0,8}$/,
+  ),
+);
 export const BotSources = Schema.Struct({
   ...BotNotes,
   slack: Schema.optionalKey(SlackSource),
@@ -266,13 +272,7 @@ export const BotSources = Schema.Struct({
       Schema.Struct({ accounts: BotGmailAddresses, ...BotGmailInput.fields }),
     ]),
   ),
-  githubProject: Schema.optionalKey(
-    TrimmedNonEmptyString.check(
-      Schema.isPattern(
-        /^https:\/\/github\.com\/(?:orgs|users)\/[a-zA-Z0-9-]{1,100}\/projects\/[1-9]\d{0,8}$/,
-      ),
-    ),
-  ),
+  githubProject: Schema.optionalKey(GitHubProjectUrl),
 });
 export type BotSources = typeof BotSources.Type;
 
@@ -358,14 +358,54 @@ export const botIssueUrl = (issue: Pick<BotIssue, "repository" | "number">) =>
 
 const Digest = Schema.String.check(Schema.isPattern(/^[a-f0-9]{16}$/));
 export const GmailMessageId = Schema.String.check(Schema.isPattern(/^[a-fA-F0-9]{6,64}$/));
-export const BotEvidence = Schema.Struct({
+const GmailEvidence = Schema.Struct({
   kind: Schema.Literal("gmail"),
   address: BotGmailAddress,
   messageId: GmailMessageId,
   subject: Schema.String.check(Schema.isMaxLength(200)),
   at: IsoDateTime,
 });
+const ProjectRef = { environmentId: EnvironmentId, projectId: ProjectId };
+const SourceLabel = TrimmedNonEmptyString.check(Schema.isMaxLength(200));
+export const BotProjectSource = Schema.Struct({
+  ...ProjectRef,
+  name: SourceLabel,
+  machine: SourceLabel,
+});
+export type BotProjectSource = typeof BotProjectSource.Type;
+const ThreadSource = {
+  threadId: ThreadId,
+  title: Schema.String.check(Schema.isMaxLength(220)),
+  at: IsoDateTime,
+};
+export const BotEvidence = Schema.Union([
+  GmailEvidence,
+  Schema.Struct({ kind: Schema.Literal("thread"), ...ProjectRef, ...ThreadSource }),
+  Schema.Struct({
+    kind: Schema.Literal("issue"),
+    repository: BotIssue.fields.repository,
+    number: PositiveInt,
+    title: BotProjectItem.fields.title.check(Schema.isMaxLength(512)),
+    at: IsoDateTime,
+  }),
+]);
 export type BotEvidence = typeof BotEvidence.Type;
+export const BotThreadExcerpt = Schema.Struct({
+  ...ThreadSource,
+  issues: Schema.Array(TrimmedNonEmptyString.check(Schema.isMaxLength(320))).check(
+    Schema.isMaxLength(10),
+  ),
+  text: TrimmedNonEmptyString.check(Schema.isMaxLength(900)),
+});
+export type BotThreadExcerpt = typeof BotThreadExcerpt.Type;
+export const BotProjectExcerpts = Schema.NonEmptyArray(
+  Schema.Struct({
+    ...ProjectRef,
+    threads: Schema.Array(BotThreadExcerpt).check(Schema.isMaxLength(6)),
+  }),
+).check(Schema.isMaxLength(4));
+export type BotProjectExcerpts = typeof BotProjectExcerpts.Type;
+
 export const botMailUrl = (address: string, messageId: string) =>
   `https://mail.google.com/mail/u/?authuser=${encodeURIComponent(address)}#all/${messageId}`;
 
@@ -380,17 +420,44 @@ export const BotInsight = Schema.Struct({
 });
 export type BotInsight = typeof BotInsight.Type;
 
-export const BotWatchConfig = Schema.Struct({
-  kind: Schema.Literal("gmail"),
-  accounts: BotGmailAddresses,
+const ReviewSettings = {
   modelSelection: ModelSelection,
   locale: Schema.String.check(Schema.isPattern(/^[a-zA-Z-]{2,20}$/)),
   limit: SlackReviewLimit,
+};
+export const BotComparisonConfig = Schema.Struct({
+  ...ReviewSettings,
+  kind: Schema.Literal("project"),
+  approvalId: BotId,
+  githubProject: GitHubProjectUrl,
+  accounts: Schema.Union([Schema.Tuple([]), BotGmailAddresses]).check(Schema.isMaxLength(8)),
+  projects: Schema.NonEmptyArray(BotProjectSource).check(
+    Schema.isMaxLength(4),
+    Schema.makeFilter((projects) =>
+      projects.every(
+        (p, i) =>
+          projects.findIndex(
+            (q) => q.environmentId === p.environmentId && q.projectId === p.projectId,
+          ) === i,
+      ),
+    ),
+  ),
 });
+export type BotComparisonConfig = typeof BotComparisonConfig.Type;
+export const BotWatchConfig = Schema.Union([
+  Schema.Struct({ ...ReviewSettings, kind: Schema.Literal("gmail"), accounts: BotGmailAddresses }),
+  BotComparisonConfig,
+]);
 export type BotWatchConfig = typeof BotWatchConfig.Type;
 const WatchRef = { botId: BotId, watchId: BotId };
 export const BotWatchCommand = Schema.Union([
   Schema.Struct({ type: Schema.Literal("start"), botId: BotId, config: BotWatchConfig }),
+  Schema.Struct({
+    type: Schema.Literal("threads"),
+    ...WatchRef,
+    digest: Digest,
+    sources: Schema.optionalKey(BotProjectExcerpts),
+  }),
   Schema.Struct({ type: Schema.Literal("stop"), ...WatchRef }),
   Schema.Struct({ type: Schema.Literal("pause"), ...WatchRef, paused: Schema.Boolean }),
   Schema.Struct({ type: Schema.Literal("review"), ...WatchRef }),
@@ -409,6 +476,8 @@ export const BotWatchStatus = Schema.Struct({
     "watching",
     "checking",
     "paused",
+    "sources",
+    "access",
     "scope",
     "gmail",
     "analysis",
@@ -416,9 +485,12 @@ export const BotWatchStatus = Schema.Struct({
   ]),
   pending: Schema.Int,
   latest: Schema.NullOr(IsoDateTime),
+  feed: Schema.optionalKey(Schema.Struct({ digest: Schema.NullOr(Digest) })),
   details: Schema.optionalKey(
     Schema.Struct({
       config: BotWatchConfig,
+      syncedAt: Schema.optionalKey(IsoDateTime),
+      threadCount: Schema.optionalKey(Schema.Int),
       checkedAt: Schema.NullOr(IsoDateTime),
       alerts: Schema.Array(BotInsight),
       waiting: Schema.Int,
