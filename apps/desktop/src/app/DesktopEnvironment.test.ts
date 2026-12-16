@@ -60,6 +60,25 @@ describe("DesktopEnvironment", () => {
     }),
   );
 
+  it.effect(
+    "isolates personal server state, Chromium and recovery from an existing installation",
+    () =>
+      Effect.gen(function* () {
+        const personal = yield* makeEnvironment(
+          {},
+          {
+            T3CODE_HOME: "/Users/alice/.t3",
+            T3CODE_PERSONAL_HOME: "/Users/alice/.t3-personal",
+          },
+        );
+        assert.equal(personal.stateDir, "/Users/alice/.t3-personal/userdata");
+        assert.equal(personal.appDataDirectory, "/Users/alice/.t3-personal/desktop");
+        assert.equal(personal.displayName, "T3 Personal");
+        assert.equal(personal.backendPortScanStart, 3774);
+        assert.equal((yield* makeEnvironment({})).backendPortScanStart, 3773);
+      }),
+  );
+
   it.effect("keeps implicit development state separate from production state", () =>
     Effect.gen(function* () {
       const development = yield* makeEnvironment(
