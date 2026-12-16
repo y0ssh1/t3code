@@ -13286,17 +13286,8 @@
   ],
   "e91952ce5869d80c": "agora",
   "216ab7514aea1d61": "Começar sem agente",
+  "f753461f41d4c630": "Nesta versão, o envio de dados de uso e de rastreamentos de conexão está desativado por padrão.",
   "3ea437f214bc0c1d": "Voltar",
-  "b089e0792d542bed": [
-    "O T3 Code coleta dados de uso do produto pseudonimizados para melhorar o app. Para recusar, consulte a",
-    " ",
-    {
-      "t": "a",
-      "i": 1,
-      "c": "política de privacidade"
-    },
-    "."
-  ],
   "b33f35083757b42c": [
     "Consulte a",
     " ",
@@ -18339,8 +18330,8 @@
   "e466d65f3252de93": ["Não foi possível atualizar o ", ["provider"]],
   "f3d22b20bb1626fd": "Não foi possível iniciar o comando de atualização do provedor.",
   "bf8dc75bfb03ff52": "Não foi possível atualizar a instância do provedor",
-  "16cd2351d95d9dbc": "Esta configuração não existe mais na versão do T3 Code que este ambiente executa.",
   "1e152e52e1854268": "Este ambiente não suporta esta configuração. Atualize o T3 Code nele.",
+  "16cd2351d95d9dbc": "Esta configuração não existe mais na versão do T3 Code que este ambiente executa.",
   "169deb753849aaea": ["Remover a instância do provedor ", ["provider"], "?"],
   "c7cbf68c5346e288": "Não foi possível excluir a instância do provedor",
   "e2b388715f77b641": "Provedor excluído, mas os arquivos gerenciados permanecem",
@@ -19268,7 +19259,7 @@
   ],
   "f21837892a7c1322": "Veja seus agentes, importe projetos e configure seu celular.",
   "4caaafb5bd6e5556": "Jurídico",
-  "3f03f3e80b3c8c28": "Como tratamos seus dados, incluindo os dados de uso do produto pseudonimizados que o T3 Code coleta.",
+  "c7fd853c9e025ffa": "Nesta versão, o envio de dados de uso e de rastreamentos de conexão está desativado por padrão.",
   "839480a750be0623": ["Como tratamos seus dados. ", ["telemetryOff"]],
   "54519fa37a8ba2b2": "Avisos de dependências, recursos e ferramentas opcionais usados pelo T3 Code.",
   "e39a57514be028e9": "Revisar",

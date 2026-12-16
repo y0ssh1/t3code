@@ -6,6 +6,7 @@ import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
@@ -169,7 +170,51 @@ const sendFor = (
     return batches;
   });
 
-it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService test", (it) => {
+const testRuntime = Layer.mergeAll(
+  NodeServices.layer,
+  NodeCrypto.layer,
+  Layer.succeed(HostProcess.Environment, {}),
+);
+it.layer(testRuntime)("AnalyticsService test", (it) => {
+  it.effect(
+    "does not queue events or assign an install ID without an explicit collector and opt-in",
+    () =>
+      Effect.gen(function* () {
+        for (const env of [
+          {},
+          { T3CODE_TELEMETRY_ENABLED: true },
+          { T3CODE_TELEMETRY_KEY: "test", T3CODE_TELEMETRY_HOST: "http://localhost" },
+        ]) {
+          yield* Effect.gen(function* () {
+            const analytics = yield* AnalyticsService.AnalyticsService;
+            assert.isFalse(yield* analytics.record("test.default"));
+            assert.isFalse(yield* analytics.record("agent.feedback", {}, { anonymous: true }));
+            yield* analytics.flush;
+            const path = (yield* ServerConfig.ServerConfig).anonymousIdPath;
+            assert.isFalse(yield* (yield* FileSystem.FileSystem).exists(path));
+          }).pipe(
+            Effect.provide(
+              AnalyticsService.layer.pipe(
+                Layer.provideMerge(
+                  ServerConfig.ServerConfig.layerTest(process.cwd(), {
+                    prefix: "t3-telemetry-default-",
+                  }),
+                ),
+                Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(env))),
+                Layer.provide(ManagedPolicy.layerTest()),
+                Layer.provide(
+                  Layer.succeed(
+                    HttpClient.HttpClient,
+                    HttpClient.make(() => Effect.die("unexpected request")),
+                  ),
+                ),
+              ),
+            ),
+          );
+        }
+      }),
+  );
+
   it.effect("waits for desktop shell consent and honors a late telemetry opt-out", () =>
     Effect.gen(function* () {
       const env: NodeJS.ProcessEnv = { T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING: "1" };

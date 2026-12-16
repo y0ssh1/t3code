@@ -12,6 +12,7 @@ import {
   exchangeRemoteDpopAccessToken,
   issueRemoteDpopWebSocketTicket,
   issueRemoteWebSocketTicket,
+  readClientOwnerParams,
   resolveRemoteDpopWebSocketConnectionUrl,
   resolveRemoteWebSocketConnectionUrl,
 } from "./remote.ts";
@@ -263,6 +264,18 @@ describe("remote environment authorization", () => {
       });
       expect(new URL(url).searchParams.get("wsTicket")).toBe("old-ticket");
       expect(new URL(url).searchParams.get("dpop")).toBe("proof-3");
+    }),
+  );
+
+  it.effect("omits both analytics IDs without even resolving the signed-in client identity", () =>
+    Effect.gen(function* () {
+      const params = yield* readClientOwnerParams.pipe(
+        Effect.provideService(ClientCapabilities.CloudSession, {
+          identity: Effect.die("unexpected analytics lookup"),
+          clerkToken: Effect.die("unexpected token lookup"),
+        }),
+      );
+      expect(params).toEqual({});
     }),
   );
 
