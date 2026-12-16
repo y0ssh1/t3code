@@ -13,6 +13,7 @@ import {
   type EnvironmentId,
   type ModelSelection,
   type ThreadId,
+  type SlackAlert,
 } from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -26,6 +27,7 @@ import {
   NotebookPenIcon,
   PlusIcon,
   RefreshCwIcon,
+  RadioIcon,
 } from "lucide-react";
 import { useState } from "react";
 import { isElectron } from "~/env";
@@ -48,6 +50,9 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { SidebarInset } from "../ui/sidebar";
 import { Textarea } from "../ui/textarea";
 import { toastManager } from "../ui/toast";
+import { Badge } from "../ui/badge";
+import { SlackInbox } from "./SlackInbox";
+import { SlackSetup } from "./SlackSetup";
 import { BotEditor } from "./BotEditor";
 import { BotProjectView } from "./BotProjectView";
 
@@ -103,6 +108,7 @@ export function BotsPage({
           key={selected.environmentId}
           environmentId={selected.environmentId}
           botId={botId}
+          supportsSlack={!!selected.serverConfig?.environment.capabilities.slackWatch}
         />
       ) : (
         <WorkspacePageContainer>
@@ -116,10 +122,12 @@ export function BotsPage({
 }
 
 function BotLibrary({
+  supportsSlack,
   environmentId,
   botId,
 }: {
   environmentId: EnvironmentId;
+  supportsSlack: boolean;
   botId: string | undefined;
 }) {
   const gt = useGT();
@@ -128,8 +136,11 @@ function BotLibrary({
   const library = useEnvironmentQuery(
     canChange ? serverEnvironment.personalBots({ environmentId, input: {} }) : null,
   );
+  const watches = useEnvironmentQuery(
+    canChange && supportsSlack ? serverEnvironment.slackWatch({ environmentId, input: {} }) : null,
+  );
   const change = useAtomCommand(serverEnvironment.changeBot);
-  const [editor, setEditor] = useState<BotProfile | "new" | null>(null);
+  const [editor, setEditor] = useState<BotProfile | "new" | "slack" | null>(null);
   const [saving, setSaving] = useState(false);
   const profiles = library.data?.profiles ?? [];
   const active = profiles.filter((bot) => !bot.archived);
@@ -149,6 +160,14 @@ function BotLibrary({
     if (result._tag === "Failure") {
       if (isAtomCommandInterrupted(result)) return;
       const failure = squashAtomCommandFailure(result);
+      if (input.type === "create" && input.slack) {
+        return failure &&
+          typeof failure === "object" &&
+          "reason" in failure &&
+          failure.reason === "slack"
+          ? gt`Could not read Slack. Check the Codex connection and channel access.`
+          : String(failure);
+      }
       toastManager.add({
         type: "error",
         title: gt`Could not save bot`,
@@ -196,13 +215,27 @@ function BotLibrary({
                   <T>New bot</T>
                 </Button>
               </div>
+              {supportsSlack && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={saving}
+                  onClick={() => setEditor("slack")}
+                >
+                  <RadioIcon />
+                  <T>Watch Slack</T>
+                </Button>
+              )}
               <div className="flex gap-1 overflow-x-auto pb-1 @3xl/bots:flex-col">
                 {active.map((profile) => {
-                  const Icon = profile.gmail
-                    ? MailIcon
-                    : profile.githubProject
-                      ? FolderGit2Icon
-                      : BotIcon;
+                  const watch = watches.data?.find((w) => w.botId === profile.id);
+                  const Icon = profile.slack
+                    ? RadioIcon
+                    : profile.gmail
+                      ? MailIcon
+                      : profile.githubProject
+                        ? FolderGit2Icon
+                        : BotIcon;
                   return (
                     <button
                       type="button"
@@ -223,8 +256,17 @@ function BotLibrary({
                           <span className="block truncate text-xs text-muted-foreground">
                             {profile.gmail}
                           </span>
+                        ) : watch?.review?.waiting && watch.status !== "paused" ? (
+                          <span className="block truncate text-xs text-muted-foreground">
+                            {gt`Waiting for review · ${{ count: watch.review.waiting }}`}
+                          </span>
                         ) : null}
                       </span>
+                      {watch && watch.pending > 0 && (
+                        <span className="ml-auto">
+                          <Badge variant="info">{watch.pending}</Badge>
+                        </span>
+                      )}
                     </button>
                   );
                 })}
@@ -257,6 +299,8 @@ function BotLibrary({
                 environmentId={environmentId}
                 threads={library.data.threads.filter((t) => t.botId === bot.id)}
                 edit={() => setEditor(bot)}
+                saving={saving}
+                save={(input) => void save(input)}
                 refresh={library.refresh}
               />
             ) : (
@@ -278,14 +322,23 @@ function BotLibrary({
           </div>
         )}
       </WorkspacePageContainer>
-      {editor !== null && (
-        <BotEditor
+      {editor === "slack" ? (
+        <SlackSetup
           environmentId={environmentId}
-          bot={editor === "new" ? null : editor}
           busy={saving}
-          onSave={(input) => void save(input)}
+          onSave={save}
           onClose={() => setEditor(null)}
         />
+      ) : (
+        editor !== null && (
+          <BotEditor
+            environmentId={environmentId}
+            bot={editor === "new" ? null : editor}
+            busy={saving}
+            onSave={(input) => void save(input)}
+            onClose={() => setEditor(null)}
+          />
+        )
       )}
     </div>
   );
@@ -295,6 +348,8 @@ function BotDetail({
   environmentId,
   bot,
   threads,
+  saving,
+  save,
   edit,
   refresh,
 }: {
@@ -302,6 +357,8 @@ function BotDetail({
   bot: BotProfile;
   threads: typeof BotList.Type.threads;
   edit: () => void;
+  saving: boolean;
+  save: (input: typeof BotChange.Type) => void;
   refresh: () => void;
 }) {
   const gt = useGT();
@@ -318,6 +375,7 @@ function BotDetail({
   const entries = providerInstanceEntriesFor(providers, settings, project?.id ?? null);
   const [selection, setSelection] = useState<ModelSelection | null>(null);
   const model =
+    bot.slack?.modelSelection ??
     selection ??
     scheduledTaskDefaultModel(
       settings,
@@ -327,13 +385,15 @@ function BotDetail({
   const [request, setRequest] = useState("");
   const [busy, setBusy] = useState(false);
   const disabled = !allowed || busy || !model;
-  const openThread = async (review: boolean, item?: BotProjectItem) => {
+  const openThread = async (review: boolean, item?: BotProjectItem, alert?: SlackAlert) => {
     if (disabled || !model) return;
     setBusy(true);
-    const prompt = item
-      ? gt`Review this issue and its comments. Report changes, the review date, open questions and proposed next steps here. Do not post or make changes.`
-      : request.trim() ||
-        gt`Check this bot's sources for new information. Report what needs attention and suggest next steps here. Do not send or change anything.`;
+    const prompt = alert
+      ? gt`Review only the linked Slack conversation, including replies. Explain what still needs my attention and suggest the next step. Do not send a message or change anything.`
+      : item
+        ? gt`Review this issue and its comments. Report changes, the review date, open questions and proposed next steps here. Do not post or make changes.`
+        : request.trim() ||
+          gt`Check this bot's sources for new information. Report what needs attention and suggest next steps here. Do not send or change anything.`;
     const result = await open({
       environmentId,
       input: {
@@ -341,6 +401,7 @@ function BotDetail({
         botId: bot.id,
         modelSelection: model,
         ...(item ? { itemId: item.id } : {}),
+        ...(alert ? { slackTopic: alert.topic, slackTimestamp: alert.timestamp } : {}),
         ...(review ? { request: prompt } : {}),
       },
     });
@@ -387,63 +448,79 @@ function BotDetail({
             {bot.purpose}
           </p>
         )}
-        <Textarea
-          value={request}
-          rows={2}
-          maxLength={5000}
-          aria-label={gt`New request`}
-          onChange={(event) => setRequest(event.target.value)}
-          placeholder={gt`What should I check in a new thread?`}
-        />
-        <div className="flex flex-wrap items-center gap-2">
-          {model ? (
-            <ProviderModelPicker
-              environmentId={environmentId}
-              disabled={busy}
-              activeInstanceId={model.instanceId}
-              model={model.model}
-              lockedProvider={null}
-              instanceEntries={entries}
-              modelOptionsByInstance={getCustomModelOptionsByInstance(
-                settings,
-                providers,
-                model.instanceId,
-                model.model,
-              )}
-              isComposerOwned={false}
-              onInstanceModelChange={(instance, slug) =>
-                setSelection(createModelSelection(instance, slug))
-              }
+        {bot.slack ? (
+          <SlackInbox
+            bot={bot}
+            environmentId={environmentId}
+            disabled={saving || busy}
+            canOpen={!disabled}
+            linked={new Map(threads.map((t) => [t.slackTopic, t.slackTimestamp]))}
+            onChange={save}
+            onOpen={(alert) => {
+              void openThread(true, undefined, alert);
+            }}
+          />
+        ) : (
+          <>
+            <Textarea
+              value={request}
+              rows={2}
+              maxLength={5000}
+              aria-label={gt`New request`}
+              onChange={(event) => setRequest(event.target.value)}
+              placeholder={gt`What should I check in a new thread?`}
             />
-          ) : (
-            <span className="text-xs text-muted-foreground">
-              {bot.gmail ? gt`Connect Codex to use Gmail.` : gt`Connect a provider to start.`}
-            </span>
-          )}
-          <div className="ml-auto flex flex-wrap gap-2">
-            {!request.trim() && (
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={disabled}
-                onClick={() => void openThread(false)}
-              >
-                <PlusIcon />
-                <T>Empty thread</T>
-              </Button>
-            )}
-            <Button size="sm" disabled={disabled} onClick={() => void openThread(true)}>
-              {busy
-                ? gt`Opening…`
-                : request.trim()
-                  ? gt`Start request`
-                  : bot.gmail
-                    ? gt`Check mail`
-                    : gt`Check updates`}
-              <ArrowUpRightIcon />
-            </Button>
-          </div>
-        </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {model ? (
+                <ProviderModelPicker
+                  environmentId={environmentId}
+                  disabled={busy}
+                  activeInstanceId={model.instanceId}
+                  model={model.model}
+                  lockedProvider={null}
+                  instanceEntries={entries}
+                  modelOptionsByInstance={getCustomModelOptionsByInstance(
+                    settings,
+                    providers,
+                    model.instanceId,
+                    model.model,
+                  )}
+                  isComposerOwned={false}
+                  onInstanceModelChange={(instance, slug) =>
+                    setSelection(createModelSelection(instance, slug))
+                  }
+                />
+              ) : (
+                <span className="text-xs text-muted-foreground">
+                  {bot.gmail ? gt`Connect Codex to use Gmail.` : gt`Connect a provider to start.`}
+                </span>
+              )}
+              <div className="ml-auto flex flex-wrap gap-2">
+                {!request.trim() && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={disabled}
+                    onClick={() => void openThread(false)}
+                  >
+                    <PlusIcon />
+                    <T>Empty thread</T>
+                  </Button>
+                )}
+                <Button size="sm" disabled={disabled} onClick={() => void openThread(true)}>
+                  {busy
+                    ? gt`Opening…`
+                    : request.trim()
+                      ? gt`Start request`
+                      : bot.gmail
+                        ? gt`Check mail`
+                        : gt`Check updates`}
+                  <ArrowUpRightIcon />
+                </Button>
+              </div>
+            </div>
+          </>
+        )}
       </section>
       {bot.githubProject && (
         <BotProjectView

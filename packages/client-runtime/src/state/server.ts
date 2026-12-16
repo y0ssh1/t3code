@@ -2564,6 +2564,10 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:signal-process",
       tag: WS_METHODS.serverSignalProcess,
     }),
+    slackWatch: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:personal-bots:slack",
+      tag: WS_METHODS.botsSlackWatch,
+    }),
     personalBots: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:personal-bots:list",
       tag: WS_METHODS.botsList,

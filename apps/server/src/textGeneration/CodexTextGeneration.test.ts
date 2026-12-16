@@ -16,7 +16,6 @@ import { CodexSettings, ProviderInstanceId } from "@t3tools/contracts";
 
 import * as ServerConfig from "../config.ts";
 import { makeProcessProbe, processProbeSource } from "../testUtils/processProbe.ts";
-import type * as TextGeneration from "./TextGeneration.ts";
 import { makeCodexTextGeneration } from "./CodexTextGeneration.ts";
 import { writeFakeCli } from "@t3tools/provider-testing/fakeCli";
 const decodeCodexSettings = Schema.decodeSync(CodexSettings);
@@ -136,6 +135,11 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
         "if (check.forbidArg !== null && originalArgs.includes(` ${check.forbidArg} `)) {",
         '  fail("forbidden arg: " + check.forbidArg, 9);',
         "}",
+        "if (args.includes('--json') && args.includes('slack_review')) {",
+        "  const file = args.find((arg) => arg.startsWith('model_instructions_file='));",
+        "  if (!file || !NodeFS.readFileSync(JSON.parse(file.slice(file.indexOf('=') + 1)), 'utf8').includes('Slack')) fail('missing review instructions', 17);",
+        "  console.log(JSON.stringify({type: 'turn.completed', usage: {input_tokens: 500, cached_input_tokens: 300, output_tokens: 50, reasoning_output_tokens: 10}}));",
+        "}",
         'if (outputPath !== null) NodeFS.writeFileSync(outputPath, check.output + "\\n");',
         "",
       ].join("\n"),
@@ -159,7 +163,9 @@ function withFakeCodexEnv<A, E, R>(
     defaultModel?: string;
     cliVersion?: string | null;
   },
-  effectFn: (textGeneration: TextGeneration.TextGeneration["Service"]) => Effect.Effect<A, E, R>,
+  effectFn: (
+    textGeneration: Effect.Success<ReturnType<typeof makeCodexTextGeneration>>,
+  ) => Effect.Effect<A, E, R>,
 ) {
   return Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -188,6 +194,34 @@ function withFakeCodexEnv<A, E, R>(
 }
 
 it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
+  it.effect("does not expose shell, memory or connected tools to Slack messages", () =>
+    withFakeCodexEnv(
+      {
+        output: '{"alerts":[]}',
+        cliVersion: "0.177.1",
+        mcpServers: [{ name: "example", enabled: true }],
+        models: ["other-model"],
+        requireArg: [
+          "--config features.apps=false -c features.shell_tool=false -c features.unified_exec=false",
+          "-c features.memories=false -c features.multi_agent=false -c features.multi_agent_v2=false",
+          '-c web_search="disabled" -c analytics.enabled=false --config mcp_servers.example.enabled=false',
+          "--ephemeral --thread-source slack_review --skip-git-repo-check -s read-only",
+          "--model " + DEFAULT_TEST_MODEL_SELECTION.model,
+        ].join(" "),
+      },
+      (generator) =>
+        Effect.gen(function* () {
+          const usage: number[] = [];
+          const alerts = yield* generator.assessSlack({
+            prompt: "A quoted message",
+            modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+            onUsage: (count) => usage.push(count),
+          });
+          expect(alerts).toEqual([]);
+          expect(usage).toEqual([550]);
+        }),
+    ),
+  );
   it.effect("kills a stalled exec CLI when its request is interrupted", () =>
     Effect.gen(function* () {
       const probe = yield* makeProcessProbe;

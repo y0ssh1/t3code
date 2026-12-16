@@ -18,8 +18,69 @@ const BotNotes = {
   memory: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(4000))),
 };
 
+export const SlackTarget = Schema.Union([
+  Schema.Literals(["mentions", "direct"]),
+  Schema.String.check(Schema.isPattern(/^[CG][A-Z0-9]{7,31}$/)),
+]);
+export const SlackReviewLimit = Schema.Literals([0, 6, 12, 24]);
+export type SlackReviewLimit = typeof SlackReviewLimit.Type;
+export const DEFAULT_SLACK_REVIEW_LIMIT = 12;
+export const SlackSource = Schema.Struct({
+  target: SlackTarget,
+  modelSelection: ModelSelection,
+  locale: Schema.String.check(Schema.isPattern(/^[a-zA-Z-]{2,20}$/)),
+  reviewLimit: Schema.optionalKey(SlackReviewLimit),
+});
+export type SlackSource = typeof SlackSource.Type;
+
+export const SlackAlert = Schema.Struct({
+  topic: Schema.String.check(Schema.isPattern(/^[CDG][A-Z0-9]{7,31}:\d{10}\.\d{6}$/)),
+  timestamp: Schema.String.check(Schema.isPattern(/^\d{10}\.\d{6}$/)),
+  url: Schema.String.check(
+    Schema.isPattern(
+      /^https:\/\/[a-z0-9-]+\.slack\.com\/archives\/[CDG][A-Z0-9]{7,31}\/p\d{16}(?:\?thread_ts=\d{10}\.\d{6}&cid=[CDG][A-Z0-9]{7,31})?$/,
+    ),
+  ),
+  source: Schema.String.check(Schema.isMaxLength(120)),
+  title: TrimmedNonEmptyString.check(Schema.isMaxLength(150)),
+  action: TrimmedNonEmptyString.check(Schema.isMaxLength(400)),
+  done: Schema.Boolean,
+});
+export type SlackAlert = typeof SlackAlert.Type;
+
+export const SlackWatchInput = Schema.Struct({ botId: Schema.optionalKey(BotId) });
+export const SlackWatchStatus = Schema.Struct({
+  pending: Schema.Int,
+  latest: Schema.NullOr(SlackAlert.fields.timestamp),
+  botId: BotId,
+  checkedAt: Schema.NullOr(IsoDateTime),
+  status: Schema.Literals(["watching", "checking", "paused", "unavailable", "failed", "scope"]),
+  alerts: Schema.Array(SlackAlert),
+  review: Schema.optionalKey(
+    Schema.Struct({
+      waiting: Schema.Int,
+      automatic: Schema.Int,
+      tokens: Schema.optionalKey(Schema.Int),
+      nextAt: Schema.optionalKey(IsoDateTime),
+      full: Schema.optionalKey(Schema.Boolean),
+      sources: Schema.optionalKey(
+        Schema.Array(
+          Schema.Struct({
+            source: SlackAlert.fields.source,
+            timestamp: SlackAlert.fields.timestamp,
+            url: SlackAlert.fields.url,
+          }),
+        ),
+      ),
+    }),
+  ),
+});
+export type SlackWatchStatus = typeof SlackWatchStatus.Type;
+export const SlackWatchList = Schema.Array(SlackWatchStatus);
+
 export const BotSources = Schema.Struct({
   ...BotNotes,
+  slack: Schema.optionalKey(SlackSource),
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(80)),
   gmail: Schema.optionalKey(
     TrimmedNonEmptyString.check(
@@ -40,6 +101,7 @@ export type BotSources = typeof BotSources.Type;
 export const BotProfile = Schema.Struct({
   id: BotId,
   archived: Schema.optionalKey(Schema.Boolean),
+  slackPaused: Schema.optionalKey(Schema.Boolean),
   ...BotSources.fields,
   workspaceRoot: Schema.optionalKey(TrimmedNonEmptyString),
 });
@@ -54,6 +116,8 @@ export const BotList = Schema.Struct({
       threadId: ThreadId,
       projectId: ProjectId,
       issueUrl: Schema.optionalKey(TrimmedNonEmptyString),
+      slackTopic: Schema.optionalKey(SlackAlert.fields.topic),
+      slackTimestamp: Schema.optionalKey(SlackAlert.fields.timestamp),
     }),
   ),
 });
@@ -66,6 +130,16 @@ export const BotChange = Schema.Union([
   }),
   Schema.Struct({ type: Schema.Literal("archive"), botId: BotId, archived: Schema.Boolean }),
   Schema.Struct({ type: Schema.Literal("notes"), botId: BotId, ...BotNotes }),
+  Schema.Struct({ type: Schema.Literal("pauseSlack"), botId: BotId, paused: Schema.Boolean }),
+  Schema.Struct({ type: Schema.Literal("checkSlack"), botId: BotId }),
+  Schema.Struct({ type: Schema.Literal("slackLimit"), botId: BotId, limit: SlackReviewLimit }),
+  Schema.Struct({
+    type: Schema.Literal("resolveSlack"),
+    botId: BotId,
+    topic: SlackAlert.fields.topic,
+    timestamp: SlackAlert.fields.timestamp,
+    done: Schema.Boolean,
+  }),
 ]);
 
 export const BotProjectInput = Schema.Struct({ botId: BotId });
@@ -102,6 +176,8 @@ export const BotOpenInput = Schema.Struct({
   commandId: CommandId,
   botId: BotId,
   itemId: Schema.optionalKey(TrimmedNonEmptyString),
+  slackTopic: Schema.optionalKey(SlackAlert.fields.topic),
+  slackTimestamp: Schema.optionalKey(SlackAlert.fields.timestamp),
   modelSelection: ModelSelection,
   request: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(5000))),
 });
@@ -120,6 +196,8 @@ export class BotError extends Schema.TaggedError<BotError>()("BotError", {
     "closed",
     "busy",
     "scope",
+    "slack",
+    "analysis",
   ]),
 }) {
   // Keep local diagnostics off the wire. A schema failure can contain the entire settings file.
@@ -148,6 +226,10 @@ export class BotError extends Schema.TaggedError<BotError>()("BotError", {
         return "A review is already running. Open its thread to see progress.";
       case "scope":
         return "The bot's source or workspace changed. Start a separate conversation.";
+      case "slack":
+        return "Could not read Slack. Check the selected local Codex connection and channel access.";
+      case "analysis":
+        return "Could not review Slack updates. Check the selected Codex model.";
     }
   }
 }

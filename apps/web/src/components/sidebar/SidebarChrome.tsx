@@ -31,6 +31,7 @@ import {
   SidebarStageBackdrop,
   useEnvironmentStageLabel,
 } from "../SidebarStageBackdrop";
+import { SlackNotifications } from "../bots/SlackNotifications";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import {
@@ -320,7 +321,12 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
           ) : null}
           {botsSupported ? (
             <SidebarUtilityItem
-              icon={<BotIcon />}
+              icon={
+                <>
+                  <BotIcon />
+                  <SlackNotifications badge />
+                </>
+              }
               label={gt`Bots`}
               onClick={() => {
                 closeMobileSidebar();

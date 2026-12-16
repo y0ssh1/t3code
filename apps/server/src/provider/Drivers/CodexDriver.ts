@@ -76,6 +76,7 @@ import {
 } from "./CodexHomeLayout.ts";
 import { makeManagedCodexProvider } from "./CodexManagedProvider.ts";
 import { makeCodexCliAuth } from "../CodexCliAuth.ts";
+import * as CodexSlack from "../CodexSlack.ts";
 import { codexUsageReader } from "./codexUsage.ts";
 import * as CodexInstallation from "../CodexInstallation.ts";
 import * as CodexManagedTokenBroker from "../CodexManagedTokenBroker.ts";
@@ -384,16 +385,19 @@ export const CodexDriver: ProviderDriver<
     // The auth.json directory. Auth overlays use effectiveHomePath; the continuation key would
     // conflate them with shared homes.
     const accountKey = homeLayout.effectiveHomePath ?? homeLayout.sharedHomePath;
+    const launch = {
+      binaryPath: effectiveConfig.binaryPath,
+      homePath: effectiveConfig.homePath,
+      launchArgs: resolveCodexLaunchArgs(effectiveConfig.launchArgs, processEnv),
+      environment: processEnv,
+    };
+    const slack = yield* CodexSlack.make(launch);
     const auth = yield* makeCodexCliAuth({
       instanceId,
       credentialKey: `codex:${accountKey}`,
-      launch: {
-        binaryPath: effectiveConfig.binaryPath,
-        homePath: effectiveConfig.homePath,
-        launchArgs: resolveCodexLaunchArgs(effectiveConfig.launchArgs, processEnv),
-        environment: processEnv,
-      },
+      launch,
       onChanged: codexHelper.invalidateAll.pipe(
+        Effect.andThen(slack.invalidate),
         Effect.andThen(snapshot.refresh),
         Effect.ignoreCause({ log: true }),
       ),
@@ -530,6 +534,7 @@ export const CodexDriver: ProviderDriver<
         Stream.debounce(Duration.millis(250)),
         Stream.runForEach(() =>
           codexHelper.invalidateAll.pipe(
+            Effect.andThen(slack.invalidate),
             Effect.andThen(snapshot.refresh),
             Effect.ignoreCause({ log: true }),
           ),
@@ -551,6 +556,8 @@ export const CodexDriver: ProviderDriver<
       auth,
       orchestrationAdapter,
       textGeneration,
+      slack: { connect: slack.connect, assess: textGeneration.assessSlack },
+      beforeUpdate: slack.invalidate,
       investigatesCheckout: true,
     } satisfies ProviderInstance;
   }),

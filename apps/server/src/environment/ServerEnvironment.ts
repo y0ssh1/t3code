@@ -296,6 +296,7 @@ export const make = Effect.gen(function* () {
       windowsDrivePaths,
       triage: true,
       personalBots: true,
+      slackWatch: true,
       oneTimeSchedules: true,
       freshContext: true,
       scheduledTaskThreadModes: true,

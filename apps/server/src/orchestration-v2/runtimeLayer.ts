@@ -1,3 +1,4 @@
+import * as SlackChecks from "../bots/SlackChecks.ts";
 import * as BotStore from "../bots/BotStore.ts";
 import * as PersonalBots from "../bots/PersonalBots.ts";
 import * as GitHubProjects from "../bots/GitHubProjects.ts";
@@ -331,6 +332,7 @@ const layerPersonalBots = PersonalBots.layer.pipe(
       ThreadIssueService.layer.pipe(Layer.provide(layerOrchestratorProvided)),
       GitHubProjects.layer.pipe(Layer.provide(ProcessRunner.layer)),
       BotStore.layer,
+      SlackChecks.layer.pipe(Layer.provide(ProviderInstallationGate.layer)),
     ),
   ),
 );

@@ -7,6 +7,8 @@ import {
   BotProjectInput,
   BotProject,
   BotThread,
+  SlackWatchInput,
+  SlackWatchList,
 } from "./bots.ts";
 import {
   OrchestrationV2SearchThreadError,
@@ -761,6 +763,7 @@ export const WS_METHODS = {
   botsChange: "bots.change",
   botsProject: "bots.project",
   botsOpen: "bots.open",
+  botsSlackWatch: "bots.slackWatch",
   issuesList: "issues.list",
   issuesDetail: "issues.detail",
   issuesSummaries: "issues.summaries",
@@ -1605,6 +1608,12 @@ const WsBotsProjectRpc = Rpc.make(WS_METHODS.botsProject, {
   payload: BotProjectInput,
   success: BotProject,
   error: BotRpcError,
+});
+const WsBotsSlackWatchRpc = Rpc.make(WS_METHODS.botsSlackWatch, {
+  payload: SlackWatchInput,
+  success: SlackWatchList,
+  error: EnvironmentAuthorizationError,
+  stream: true,
 });
 const WsBotsOpenRpc = Rpc.make(WS_METHODS.botsOpen, {
   payload: BotOpenInput,
@@ -2746,6 +2755,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsBotsChangeRpc,
   WsBotsProjectRpc,
   WsBotsOpenRpc,
+  WsBotsSlackWatchRpc,
   WsIssuesListRpc,
   WsIssuesSummariesRpc,
   WsIssuesDetailRpc,
