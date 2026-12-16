@@ -13,6 +13,17 @@ The selected addresses guide the model. It retains access to its connected tools
 
 Bot settings and thread references are saved on the selected server. Other clients with permission to operate its threads can read them. The model receives the selected purpose, notes and source identifiers when you run a request.
 
+## Watch selected Gmail accounts
+
+Creating a bot leaves its inbox idle. Choose **Watch Gmail**, check just the accounts to watch and select **Start watching**. This is separate from starting a thread or scheduling a check. Keep the Personal server running and connected. Use an existing local Codex connection with a current CLI and no global `AGENTS.md` or `AGENTS.override.md` in its Codex home.
+
+- New mail is checked about once a minute without a model. T3 skips common verification codes, promotions, social updates and outgoing messages. Detection starts when you turn the watch on. The bot will not read another mailbox if the selected connection disappears.
+- Urgent requests take priority. Other mail waits about ten minutes to form a batch. Each review sends up to 12 short previews from **one** mailbox, the bot's purpose and notes, and any previous finding about the same conversation to the review model. The reviewer has no tools and cannot send mail or change read status.
+- Choose **Manual only** or a shared budget of 6, 12 or 24 automatic attempts per bot in a rolling 24 hours. At most four run per hour. **Review now with AI** checks one waiting batch outside that budget. A full queue waits for space.
+- **Investigate in a thread** opens a private T3 conversation for that finding. The thread uses the mailbox that supplied it. **Mark handled** and **Reopen** affect just the finding. Check the original before taking action.
+
+The server keeps pending message IDs and recent findings, including subjects and references. A pause clears waiting mail. Resuming starts from that point. **Stop watching** clears the watch and its findings while retaining your threads. Start again to choose a different set of sources. Archiving pauses this watch and restoring leaves it paused.
+
 ## Create a bot from a conversation
 
 Start a thread on the Personal server that has your connections. If your agent supports T3's built-in MCP tools, you can ask it to set up a bot in plain language.

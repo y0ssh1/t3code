@@ -237,6 +237,7 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   botGmailAccounts: Schema.optionalKey(Schema.Boolean),
   botSlackApps: Schema.optionalKey(Schema.Boolean),
   botSlackChannels: Schema.optionalKey(Schema.Boolean),
+  botWatches: Schema.optionalKey(Schema.Boolean),
   slackWatch: Schema.optionalKey(Schema.Boolean),
   /** Server accepts `{ type: "once" }` scheduled tasks; older servers reject them on save. */
   oneTimeSchedules: Schema.optionalKey(Schema.Boolean),

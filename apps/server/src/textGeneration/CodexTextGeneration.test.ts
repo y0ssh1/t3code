@@ -229,6 +229,26 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
         }),
     ),
   );
+  it.effect("reviews private observations without user config or launch overrides", () =>
+    withFakeCodexEnv(
+      {
+        output: '{"alerts":[]}',
+        cliVersion: "0.178.0",
+        requireArg: "--ignore-user-config --ignore-rules -c project_doc_max_bytes=0",
+        forbidArg: "features.apps=true",
+        launchArgs: "-c features.apps=true",
+      },
+      (generator) =>
+        Effect.gen(function* () {
+          const result = yield* generator.assessBot({
+            prompt: "Quoted mail",
+            modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+            onUsage: () => {},
+          });
+          expect(result).toEqual([]);
+        }),
+    ),
+  );
   it.effect("isolates Slack team replies from personal configuration and connected tools", () =>
     withFakeCodexEnv(
       {
@@ -253,9 +273,9 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
   it.effect.each([
     { hasGlobalInstructions: true },
     { execEvent: JSON.stringify({ type: "item.completed", item: { type: "mcp_tool_call" } }) },
-  ])("withholds Slack output with personal instructions or tool use (%j)", (settings) =>
+  ])("withholds private review output with personal instructions or tool use (%j)", (settings) =>
     withFakeCodexEnv(
-      { ...settings, output: JSON.stringify({ text: "Do not send this" }) },
+      { ...settings, output: JSON.stringify({ text: "Do not send this", alerts: [] }) },
       (generator) =>
         Effect.gen(function* () {
           const error = yield* generator
@@ -265,6 +285,14 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
             })
             .pipe(Effect.flip);
           expect(error.reason).toBe("analysis");
+          const failure = yield* generator
+            .assessBot({
+              modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+              prompt: "Quoted mail",
+              onUsage: () => {},
+            })
+            .pipe(Effect.flip);
+          expect(failure.reason).toBe("analysis");
         }),
     ),
   );

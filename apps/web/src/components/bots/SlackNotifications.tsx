@@ -14,15 +14,25 @@ import {
 } from "~/threadNotifications";
 import { toastManager } from "../ui/toast";
 
-function useSlackSummary(environmentId: EnvironmentId) {
+function useWatchSummary(environmentId: EnvironmentId, personal: boolean) {
   const allowed = useAtomValue(serverEnvironment.changeBot.permissionAtom(environmentId));
-  return useEnvironmentQuery(
-    allowed ? serverEnvironment.slackWatch({ environmentId, input: {} }) : null,
+  const updates = useEnvironmentQuery(
+    allowed && personal ? serverEnvironment.botWatches({ environmentId, input: {} }) : null,
   ).data;
+  const slack = useEnvironmentQuery(
+    allowed && !personal ? serverEnvironment.slackWatch({ environmentId, input: {} }) : null,
+  ).data;
+  return personal ? updates : slack;
 }
 
-function SlackDot({ environmentId }: { environmentId: EnvironmentId }) {
-  const watches = useSlackSummary(environmentId);
+function SlackDot({
+  environmentId,
+  personal,
+}: {
+  environmentId: EnvironmentId;
+  personal: boolean;
+}) {
+  const watches = useWatchSummary(environmentId, personal);
   if (!watches?.some((watch) => watch.pending > 0)) return null;
   return (
     <span
@@ -32,8 +42,14 @@ function SlackDot({ environmentId }: { environmentId: EnvironmentId }) {
   );
 }
 
-function EnvironmentNotifications({ environmentId }: { environmentId: EnvironmentId }) {
-  const watches = useSlackSummary(environmentId);
+function EnvironmentNotifications({
+  environmentId,
+  personal,
+}: {
+  environmentId: EnvironmentId;
+  personal: boolean;
+}) {
+  const watches = useWatchSummary(environmentId, personal);
   const gt = useGT();
   const router = useRouter();
   const seen = useRef(new Map<string, string>());
@@ -59,7 +75,9 @@ function EnvironmentNotifications({ environmentId }: { environmentId: Environmen
       const open = () => {
         void router.navigate({ to: "/bots", search: { machine: environmentId, bot: watch.botId } });
       };
-      const title = gt`A Slack request needs your attention`;
+      const title = personal
+        ? gt`A bot found something to review`
+        : gt`A Slack request needs your attention`;
       if (hasNotificationSound(mode)) {
         void playNotificationSound("input", () =>
           hasNotificationSound(getClientSettings().notificationMode),
@@ -87,7 +105,7 @@ function EnvironmentNotifications({ environmentId }: { environmentId: Environmen
         continue;
       try {
         const notification = new Notification(title, {
-          tag: `slack:${environmentId}:${watch.botId}`,
+          tag: `${personal ? "bot" : "slack"}:${environmentId}:${watch.botId}`,
           silent: true,
         });
         notification.addEventListener("click", () => {
@@ -99,14 +117,19 @@ function EnvironmentNotifications({ environmentId }: { environmentId: Environmen
         // Some browser profiles expose Notification but do not allow presentation.
       }
     }
-  }, [environmentId, gt, router, watches]);
+  }, [environmentId, gt, personal, router, watches]);
   return null;
 }
 
 export function SlackNotifications({ badge = false }: { badge?: boolean }) {
   const configs = useServerConfigs();
   const Component = badge ? SlackDot : EnvironmentNotifications;
-  return [...configs].map(([id, config]) =>
-    config.environment.capabilities.slackWatch ? <Component key={id} environmentId={id} /> : null,
-  );
+  return [...configs].flatMap(([id, config]) => [
+    config.environment.capabilities.slackWatch ? (
+      <Component key={id} personal={false} environmentId={id} />
+    ) : null,
+    config.environment.capabilities.botWatches ? (
+      <Component key={`watch:${id}`} personal environmentId={id} />
+    ) : null,
+  ]);
 }

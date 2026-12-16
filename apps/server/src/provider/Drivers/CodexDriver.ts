@@ -393,12 +393,14 @@ export const CodexDriver: ProviderDriver<
       environment: processEnv,
     };
     const slack = yield* CodexSlack.make(launch);
+    const mail = yield* CodexApps.makeMail(launch);
+    const disconnectApps = slack.invalidate.pipe(Effect.andThen(mail.invalidate));
     const auth = yield* makeCodexCliAuth({
       instanceId,
       credentialKey: `codex:${accountKey}`,
       launch,
       onChanged: codexHelper.invalidateAll.pipe(
-        Effect.andThen(slack.invalidate),
+        Effect.andThen(disconnectApps),
         Effect.andThen(snapshot.refresh),
         Effect.ignoreCause({ log: true }),
       ),
@@ -535,7 +537,7 @@ export const CodexDriver: ProviderDriver<
         Stream.debounce(Duration.millis(250)),
         Stream.runForEach(() =>
           codexHelper.invalidateAll.pipe(
-            Effect.andThen(slack.invalidate),
+            Effect.andThen(disconnectApps),
             Effect.andThen(snapshot.refresh),
             Effect.ignoreCause({ log: true }),
           ),
@@ -561,13 +563,15 @@ export const CodexDriver: ProviderDriver<
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
         Effect.provideService(FileSystem.FileSystem, fileSystem),
       ),
+      gmailWatch: mail.watch,
+      reviewBot: { available: textGeneration.canReviewPrivately, assess: textGeneration.assessBot },
       slack: {
         connect: slack.connect,
         assess: textGeneration.assessSlack,
         canReply: textGeneration.canReplyInSlack,
         reply: textGeneration.replySlack,
       },
-      beforeUpdate: slack.invalidate,
+      beforeUpdate: disconnectApps,
       investigatesCheckout: true,
     } satisfies ProviderInstance;
   }),

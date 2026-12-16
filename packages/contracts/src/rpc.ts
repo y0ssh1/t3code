@@ -1,5 +1,8 @@
 import {
   BotError,
+  BotWatchInput,
+  BotWatchList,
+  BotWatchCommand,
   BotGmailInput,
   BotGmailOptions,
   SlackAppCommand,
@@ -772,6 +775,8 @@ export const WS_METHODS = {
   botsChange: "bots.change",
   botsProject: "bots.project",
   botsOpen: "bots.open",
+  botsWatch: "bots.watch",
+  botsWatchChange: "bots.watchChange",
   botsSlackWatch: "bots.slackWatch",
   botsSlackAppStatus: "bots.slackAppStatus",
   botsSlackAppChange: "bots.slackAppChange",
@@ -1640,6 +1645,17 @@ const WsBotsSlackAppChangeRpc = Rpc.make(WS_METHODS.botsSlackAppChange, {
   payload: SlackAppCommand,
   success: Schema.Void,
   error: Schema.Union([SlackAppError, EnvironmentAuthorizationError]),
+});
+const WsBotsWatchRpc = Rpc.make(WS_METHODS.botsWatch, {
+  payload: BotWatchInput,
+  success: BotWatchList,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+const WsBotsWatchChangeRpc = Rpc.make(WS_METHODS.botsWatchChange, {
+  payload: BotWatchCommand,
+  success: Schema.Void,
+  error: BotRpcError,
 });
 const WsBotsSlackWatchRpc = Rpc.make(WS_METHODS.botsSlackWatch, {
   payload: SlackWatchInput,
@@ -2791,6 +2807,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsBotsOpenRpc,
   WsBotsSlackAppStatusRpc,
   WsBotsSlackAppChangeRpc,
+  WsBotsWatchRpc,
+  WsBotsWatchChangeRpc,
   WsBotsSlackWatchRpc,
   WsIssuesListRpc,
   WsIssuesSummariesRpc,

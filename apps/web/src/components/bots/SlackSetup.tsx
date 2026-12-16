@@ -1,4 +1,4 @@
-import { useSlackModel } from "./useSlackModel";
+import { useBotReviewModel } from "./useBotReviewModel";
 import {
   DEFAULT_SLACK_REVIEW_LIMIT,
   SlackChannelIds,
@@ -24,7 +24,7 @@ import {
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Textarea } from "../ui/textarea";
-import { SlackReviewSelect } from "./SlackReviewSelect";
+import { ReviewLimitSelect } from "./ReviewLimitSelect";
 
 import {
   channelId,
@@ -56,7 +56,7 @@ export function SlackSetup({
     instanceId: ProviderInstanceId;
     value: SlackChannelDraft;
   }>();
-  const { model, picker } = useSlackModel(environmentId, busy, undefined, () =>
+  const { model, picker } = useBotReviewModel(environmentId, busy, undefined, () =>
     setDraft(undefined),
   );
   const channels = draft?.instanceId === model?.instanceId ? (draft?.value ?? []) : [];
@@ -177,7 +177,7 @@ export function SlackSetup({
                 <T>Connect a local Codex account with Slack enabled.</T>
               </p>
             )}
-            <SlackReviewSelect value={reviewLimit} disabled={busy} onChange={setReviewLimit} />
+            <ReviewLimitSelect value={reviewLimit} disabled={busy} onChange={setReviewLimit} />
             <p className="text-xs leading-relaxed text-muted-foreground">
               {kind === "channel" && ids.length > 1 ? (
                 <T>

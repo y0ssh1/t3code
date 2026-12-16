@@ -286,6 +286,10 @@ it.effect(
           change: () => Effect.die("unexpected Slack app change"),
         },
         slack: () => Stream.empty,
+        watches: {
+          subscribe: () => Stream.empty,
+          change: () => Effect.die("unexpected change to a personal watch"),
+        },
         project: () => Effect.die("unexpected project lookup"),
         open: () => Effect.die("unexpected thread launch"),
         checkSchedule: () => Effect.die("unexpected schedule"),
