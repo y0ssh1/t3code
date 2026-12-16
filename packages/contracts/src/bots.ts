@@ -61,6 +61,127 @@ export function slackSelection(ids: typeof SlackChannelIds.Type) {
   return next ? { target, additionalChannels: [next, ...rest] as const } : { target };
 }
 
+const SlackWorkspaceId = Schema.String.check(Schema.isPattern(/^T[A-Z0-9]{3,31}$/));
+const SlackAppId = Schema.String.check(Schema.isPattern(/^A[A-Z0-9]{3,31}$/));
+export const SlackAppWorkspace = Schema.Struct({
+  teamId: SlackWorkspaceId,
+  name: TrimmedNonEmptyString,
+});
+export type SlackAppWorkspace = typeof SlackAppWorkspace.Type;
+
+export const SlackAppOptions = Schema.Struct({
+  modelSelection: ModelSelection,
+  instructions: Schema.String.check(Schema.isMaxLength(1500)),
+});
+export const SlackAppProfile = Schema.Struct({
+  ...SlackAppOptions.fields,
+  appId: SlackAppId,
+  workspace: SlackAppWorkspace,
+  name: TrimmedNonEmptyString.check(Schema.isMaxLength(35)),
+  threadReplies: Schema.Boolean,
+});
+export type SlackAppProfile = typeof SlackAppProfile.Type;
+
+const SlackAppRef = { botId: BotId, appId: SlackAppId };
+export const SlackAppCommand = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("connectWorkspace"),
+    token: Schema.RedactedFromValue(Schema.String),
+  }),
+  Schema.Struct({ type: Schema.Literal("forgetWorkspace"), teamId: SlackWorkspaceId }),
+  Schema.Struct({
+    type: Schema.Literal("create"),
+    botId: BotId,
+    teamId: SlackWorkspaceId,
+    name: SlackAppProfile.fields.name,
+    threadReplies: Schema.Boolean,
+    ...SlackAppOptions.fields,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("install"),
+    ...SlackAppRef,
+    requestApproval: Schema.Boolean,
+  }),
+  Schema.Struct({ type: Schema.Literal("pause"), ...SlackAppRef, paused: Schema.Boolean }),
+  Schema.Struct({ type: Schema.Literal("edit"), ...SlackAppRef, ...SlackAppOptions.fields }),
+  Schema.Struct({ type: Schema.Literal("disconnect"), ...SlackAppRef }),
+]);
+export type SlackAppCommand = typeof SlackAppCommand.Type;
+
+export const SlackAppTopic = Schema.String.check(
+  Schema.isPattern(/^A[A-Z0-9]{3,31}:[CG][A-Z0-9]{7,31}:\d{10}\.\d{6}$/),
+);
+export const SlackAppStatus = Schema.Struct({
+  workspaces: Schema.Array(SlackAppWorkspace),
+  app: Schema.optionalKey(
+    Schema.Struct({
+      ...SlackAppProfile.fields,
+      status: Schema.Literals([
+        "install",
+        "approval",
+        "pending",
+        "denied",
+        "connecting",
+        "online",
+        "offline",
+        "paused",
+        "uninstalled",
+      ]),
+      issue: Schema.optionalKey(Schema.Literals(["model", "send", "limited"])),
+      conversations: Schema.Array(
+        Schema.Struct({ topic: SlackAppTopic, title: Schema.String, updatedAt: IsoDateTime }),
+      ),
+    }),
+  ),
+});
+export type SlackAppStatus = typeof SlackAppStatus.Type;
+
+export class SlackAppError extends Schema.TaggedError<SlackAppError>()("SlackAppError", {
+  reason: Schema.Literals([
+    "token",
+    "permissions",
+    "workspace",
+    "name",
+    "install",
+    "network",
+    "provider",
+    "instructions",
+    "changed",
+    "storage",
+    "unsupported",
+    "limited",
+  ]),
+}) {
+  override get message() {
+    switch (this.reason) {
+      case "token":
+        return "Check the User OAuth Token in the setup app’s OAuth & Permissions page.";
+      case "permissions":
+        return "This token needs the Slack app creation and managed install permissions. Reinstall the setup app.";
+      case "workspace":
+        return "Connect the setup app for this workspace first. Organization-wide installs are not supported.";
+      case "name":
+        return "Slack rejected the app settings. Try another app name.";
+      case "install":
+        return "Slack did not complete installation. Check the app in Slack, then retry.";
+      case "network":
+        return "Slack could not be reached. Check the connection and the app in Slack before retrying.";
+      case "provider":
+        return "Choose an available local Codex model.";
+      case "instructions":
+        return "Choose a local Codex account without global AGENTS.md or AGENTS.override.md instructions for team replies.";
+      case "changed":
+        return "The bot or its Slack connection changed. Refresh and try again.";
+      case "storage":
+        return "The local Slack connection could not be saved or loaded.";
+      case "unsupported":
+        return "This Slack workspace does not support managed app installation.";
+      case "limited":
+        return "Slack is rate limiting requests. Try again in a minute.";
+    }
+  }
+}
+
 export const SlackAlert = Schema.Struct({
   topic: Schema.String.check(Schema.isPattern(/^[CDG][A-Z0-9]{7,31}:\d{10}\.\d{6}$/)),
   timestamp: Schema.String.check(Schema.isPattern(/^\d{10}\.\d{6}$/)),
@@ -237,6 +358,7 @@ export const BotOpenInput = Schema.Struct({
   commandId: CommandId,
   botId: BotId,
   itemId: Schema.optionalKey(TrimmedNonEmptyString),
+  slackAppTopic: Schema.optionalKey(SlackAppTopic),
   slackTopic: Schema.optionalKey(SlackAlert.fields.topic),
   slackTimestamp: Schema.optionalKey(SlackAlert.fields.timestamp),
   modelSelection: ModelSelection,

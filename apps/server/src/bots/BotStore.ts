@@ -5,6 +5,7 @@ import {
   ProjectId,
   type ProviderInstanceId,
   SlackAlert,
+  SlackAppTopic,
   SlackChannelId,
   ThreadId,
   canonicalJsonDigest,
@@ -69,6 +70,7 @@ const Binding = Schema.Struct({
   projectId: ProjectId,
   botId: Profile.fields.id,
   revision: Schema.String,
+  slackAppTopic: Schema.optionalKey(SlackAppTopic),
   slackTopic: Schema.optionalKey(SlackAlert.fields.topic),
   slackTimestamp: Schema.optionalKey(SlackAlert.fields.timestamp),
   issueUrl: Schema.optionalKey(

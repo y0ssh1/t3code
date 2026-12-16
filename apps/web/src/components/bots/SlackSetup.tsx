@@ -1,4 +1,4 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useSlackModel } from "./useSlackModel";
 import {
   DEFAULT_SLACK_REVIEW_LIMIT,
   SlackChannelIds,
@@ -6,21 +6,12 @@ import {
   type ProviderInstanceId,
   type BotChange,
   type EnvironmentId,
-  type ModelSelection,
   type SlackReviewLimit,
 } from "@t3tools/contracts";
-import { createModelSelection } from "@t3tools/shared/model";
 import * as Schema from "effect/Schema";
 import { T, useGT, useLocale } from "gt-react";
 import { RadioIcon } from "lucide-react";
 import { useState } from "react";
-import { useEnvironmentSettings } from "~/hooks/useSettings";
-import { getCustomModelOptionsByInstance } from "~/modelSelection";
-import { providerInstanceEntriesFor } from "~/providerInstances";
-import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "~/state/server";
-import { ProviderModelPicker } from "../chat/ProviderModelPicker";
-import { readCodexSetupMode } from "../settings/CodexSetupSection.logic";
-import { scheduledTaskDefaultModel } from "../settings/scheduledTasksSettings.logic";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -59,28 +50,15 @@ export function SlackSetup({
 }) {
   const gt = useGT();
   const locale = useLocale();
-  const providers =
-    useAtomValue(serverEnvironment.providersValueAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS;
-  const settings = useEnvironmentSettings(environmentId);
-  const entries = providerInstanceEntriesFor(providers, settings, null).filter(
-    (entry) =>
-      entry.driverKind === "codex" &&
-      readCodexSetupMode(settings.providerInstances[entry.instanceId]?.config) === "existing",
-  );
-  const [selection, setSelection] = useState<ModelSelection | null>(null);
   const [error, setError] = useState<string>();
-  const preferred = scheduledTaskDefaultModel(settings, null, entries);
-  const light = entries
-    .find((e) => e.instanceId === preferred?.instanceId)
-    ?.models.find((m) => !m.isLegacy && m.slug.endsWith("-luna"));
-  const model =
-    selection ??
-    (preferred && light ? createModelSelection(preferred.instanceId, light.slug) : preferred);
   const [kind, setKind] = useState("mentions");
   const [draft, setDraft] = useState<{
     instanceId: ProviderInstanceId;
     value: SlackChannelDraft;
   }>();
+  const { model, picker } = useSlackModel(environmentId, busy, undefined, () =>
+    setDraft(undefined),
+  );
   const channels = draft?.instanceId === model?.instanceId ? (draft?.value ?? []) : [];
   const legacyChannel = typeof channels === "string" ? channels : "";
   function setChannels(value: SlackChannelDraft) {
@@ -192,25 +170,7 @@ export function SlackSetup({
             {model ? (
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <T>Review model</T>
-                <ProviderModelPicker
-                  environmentId={environmentId}
-                  disabled={busy}
-                  activeInstanceId={model.instanceId}
-                  model={model.model}
-                  lockedProvider={null}
-                  instanceEntries={entries}
-                  modelOptionsByInstance={getCustomModelOptionsByInstance(
-                    settings,
-                    providers,
-                    model.instanceId,
-                    model.model,
-                  )}
-                  isComposerOwned={false}
-                  onInstanceModelChange={(instance, slug) => {
-                    if (instance !== model.instanceId) setDraft(undefined);
-                    setSelection(createModelSelection(instance, slug));
-                  }}
-                />
+                {picker}
               </div>
             ) : (
               <p role="alert" className="text-sm text-destructive">
@@ -222,12 +182,12 @@ export function SlackSetup({
               {kind === "channel" && ids.length > 1 ? (
                 <T>
                   Channels are checked in rotation without AI and share one review limit. Reviews
-                  send excerpts to the selected model. The bot never posts to Slack.
+                  send excerpts to the selected model. This watch never posts to Slack.
                 </T>
               ) : (
                 <T>
                   This bot checks Slack about once a minute without AI. Reviews send excerpts to the
-                  selected model. The bot never posts to Slack.
+                  selected model. This watch never posts to Slack.
                 </T>
               )}{" "}
               {reviewLimit === 0

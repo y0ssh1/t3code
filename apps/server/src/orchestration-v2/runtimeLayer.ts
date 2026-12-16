@@ -1,3 +1,7 @@
+import * as SlackAppApi from "../bots/SlackAppApi.ts";
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import { FetchHttpClient } from "effect/http";
+import * as Socket from "effect/socket/Socket";
 import * as SlackChecks from "../bots/SlackChecks.ts";
 import * as BotStore from "../bots/BotStore.ts";
 import * as PersonalBots from "../bots/PersonalBots.ts";
@@ -334,6 +338,10 @@ const layerPersonalBots = PersonalBots.layer.pipe(
       BotStore.layer,
       ProviderInstallationGate.layer,
       SlackChecks.layer.pipe(Layer.provide(ProviderInstallationGate.layer)),
+      ServerSecretStore.layer,
+      SlackAppApi.layer.pipe(
+        Layer.provide(Layer.merge(FetchHttpClient.layer, Socket.layerWebSocketConstructorGlobal)),
+      ),
     ),
   ),
 );

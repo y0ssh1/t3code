@@ -688,6 +688,66 @@ describe("settings mutation authorization", () => {
   );
 });
 
+it.effect(
+  "requires provider management as well as task access for Slack apps and their transcripts",
+  () =>
+    Effect.gen(function* () {
+      const methods = [WS_METHODS.botsSlackAppChange, WS_METHODS.botsOpen] as const;
+      const group = WsRpcGroup.omit(
+        ...[...WsRpcGroup.requests.keys()].filter(
+          (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, (typeof methods)[number]> =>
+            !(methods as readonly string[]).includes(tag),
+        ),
+      );
+      const handled: string[] = [];
+      const clientWith = (...scopes: Parameters<typeof RpcAuthorization.layer>[0]) =>
+        RpcTest.makeClient(group).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              group.toLayerHandler(WS_METHODS.botsSlackAppChange, () =>
+                Effect.sync(() => {
+                  handled.push("manager");
+                }),
+              ),
+              group.toLayerHandler(WS_METHODS.botsOpen, ({ slackAppTopic }) =>
+                Effect.sync(() => {
+                  handled.push(slackAppTopic ? "team" : "ordinary");
+                  return {
+                    threadId: ThreadId.make("thread"),
+                    projectId: ProjectId.make("project"),
+                  };
+                }),
+              ),
+              RpcAuthorization.layer(scopes),
+            ),
+          ),
+        );
+      const open = {
+        botId: "orders",
+        commandId: CommandId.make("review"),
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "test" },
+      };
+      const team = { ...open, slackAppTopic: "A0001:C00000001:1797300000.000001" };
+      const change = { type: "forgetWorkspace", teamId: "T00000001" } as const;
+      const operator = yield* clientWith(AuthOrchestrationOperateScope);
+      yield* operator[WS_METHODS.botsOpen](open);
+      expect(yield* operator[WS_METHODS.botsOpen](team).pipe(Effect.flip)).toMatchObject({
+        requiredPermission: AuthProvidersManageScope,
+      });
+      expect(
+        yield* operator[WS_METHODS.botsSlackAppChange](change).pipe(Effect.flip),
+      ).toMatchObject({ requiredPermission: AuthProvidersManageScope });
+      const manager = yield* clientWith(AuthProvidersManageScope);
+      expect(yield* manager[WS_METHODS.botsSlackAppChange](change).pipe(Effect.flip)).toMatchObject(
+        { requiredPermission: AuthOrchestrationOperateScope },
+      );
+      const owner = yield* clientWith(AuthProvidersManageScope, AuthOrchestrationOperateScope);
+      yield* owner[WS_METHODS.botsSlackAppChange](change);
+      yield* owner[WS_METHODS.botsOpen](team);
+      expect(handled).toEqual(["ordinary", "manager", "team"]);
+    }),
+);
+
 it.effect("answering a secret request with a reference needs provider management", () =>
   Effect.gen(function* () {
     const group = WsRpcGroup.omit(

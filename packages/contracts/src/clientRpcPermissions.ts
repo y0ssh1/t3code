@@ -84,6 +84,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
 
   // Starts an agent session on this environment that can read its logs and database.
   [WS_METHODS.serverPrepareTriage]: AuthOrchestrationOperateScope,
+  [WS_METHODS.botsSlackAppChange]: AuthProvidersManageScope,
+  [WS_METHODS.botsSlackAppStatus]: AuthProvidersManageScope,
   [WS_METHODS.botsChange]: AuthOrchestrationOperateScope,
   [WS_METHODS.botsOpen]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksUpsert]: AuthOrchestrationOperateScope,
@@ -126,6 +128,16 @@ export function clientRpcRequiredScopes(
   method: string,
   input: unknown,
 ): readonly AuthEnvironmentScope[] {
+  if (
+    method === WS_METHODS.botsSlackAppChange ||
+    method === WS_METHODS.botsSlackAppStatus ||
+    (method === WS_METHODS.botsOpen &&
+      input !== null &&
+      typeof input === "object" &&
+      "slackAppTopic" in input &&
+      input.slackAppTopic !== undefined)
+  )
+    return [AuthProvidersManageScope, AuthOrchestrationOperateScope];
   if (method === WS_METHODS.gitPreparePullRequestThread && input !== undefined) {
     const payload = decodePrepareThread(input);
     if (payload.mode === "worktree" && payload.threadId !== undefined)
