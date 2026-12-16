@@ -7,6 +7,9 @@ import {
   OrchestratorMcpFailure,
   ProjectId,
   ProviderInstanceId,
+  SlackChannelIds,
+  SlackChannels,
+  SlackChannelsInput,
   SlackSource,
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
@@ -60,10 +63,24 @@ const accounts = Tool.make("t3_bot_gmail_accounts", {
   .annotate(Tool.Destructive, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+const channels = Tool.make("t3_bot_slack_channels", {
+  ...shared,
+  description:
+    "Find joined Slack channels for a Personal bot. Optional query matches a channel name or ID. Reads no messages.",
+  parameters: Schema.Struct({
+    ...SlackChannelsInput.fields,
+    query: Schema.optionalKey(TrimmedNonEmptyString),
+  }),
+  success: SlackChannels,
+})
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 const create = Tool.make("t3_bot_create", {
   ...shared,
   description:
-    "Create one Personal bot when asked. Use only selected addresses from t3_bot_gmail_accounts. Sources guide future requests and do not restrict permissions. Notes persist across requests. Omit projectId for a separate folder. Slack must stand alone and starts watching immediately. Leave reviewLimit at 0 unless automatic AI reviews were requested.",
+    "Create one Personal bot when asked. Use only selected addresses from t3_bot_gmail_accounts. Sources guide future requests and do not restrict permissions. Notes persist across requests. Omit projectId for a separate folder. Slack must stand alone and starts watching immediately. For multiple channels pass only the requested IDs from t3_bot_slack_channels in one slack.target array. Leave reviewLimit at 0 unless automatic AI reviews were requested.",
   parameters: Schema.Struct({
     name: BotSources.fields.name,
     purpose: BotSources.fields.purpose,
@@ -75,7 +92,7 @@ const create = Tool.make("t3_bot_create", {
     ),
     slack: Schema.optionalKey(
       Schema.Struct({
-        target: SlackSource.fields.target,
+        target: Schema.Union([SlackSource.fields.target, SlackChannelIds]),
         instanceId: ProviderInstanceId,
         model: TrimmedNonEmptyString,
         locale: Schema.optionalKey(SlackSource.fields.locale),
@@ -98,4 +115,4 @@ const archive = Tool.make("t3_bot_archive", {
   .annotate(Tool.Destructive, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
-export const BotToolkit = Toolkit.make(list, accounts, create, archive);
+export const BotToolkit = Toolkit.make(list, accounts, channels, create, archive);

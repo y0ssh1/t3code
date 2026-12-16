@@ -455,6 +455,7 @@ const T3_MCP_TOOL_DEFINITIONS = {
     ["Check", "Checking", "Checked", "connected Gmail accounts"],
     "bot-read",
   ),
+  t3_bot_slack_channels: tool(["List", "Listing", "Listed", "Slack channels"], "bot-read"),
   t3_bot_create: tool(["Create", "Creating", "Created", "a personal bot"], "bot-change"),
   t3_bot_archive: tool(["Update", "Updating", "Updated", "bot archive status"], "bot-change"),
   t3_theme_set: tool(["Set", "Setting", "Set", "the theme"], "theme-set"),

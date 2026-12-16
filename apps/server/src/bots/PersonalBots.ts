@@ -42,6 +42,7 @@ export class PersonalBots extends Context.Service<
   PersonalBots,
   {
     readonly slack: Effect.Success<ReturnType<typeof SlackMonitor.make>>["subscribe"];
+    readonly slackChannels: SlackChecks.SlackChecks["Service"]["channels"];
     readonly gmailAccounts: (
       input: typeof BotGmailInput.Type,
     ) => Effect.Effect<BotGmailOptions, BotError>;
@@ -198,7 +199,7 @@ const make = Effect.gen(function* () {
 
   const saveChange = Effect.fn("PersonalBots.saveChange")(function* (
     input: typeof BotChange.Type,
-    identity?: string,
+    verified?: Effect.Success<ReturnType<typeof checks.verify>>,
   ) {
     const data = yield* store.read();
     const now = DateTime.toEpochMillis(yield* DateTime.now);
@@ -280,8 +281,17 @@ const make = Effect.gen(function* () {
     const profile = {
       ...sources,
       id: yield* uuid,
-      ...(identity
-        ? { slackState: { identity, since: now, through: now, seen: [], alerts: [] } }
+      ...(verified
+        ? {
+            slackState: {
+              identity: verified.identity,
+              since: now,
+              through: now,
+              seen: [],
+              alerts: [],
+            },
+            ...(verified.channelNames ? { slackChannelNames: verified.channelNames } : {}),
+          }
         : {}),
       ...(Option.isSome(project) ? { workspaceRoot: project.value.workspaceRoot } : {}),
     };
@@ -498,7 +508,10 @@ const make = Effect.gen(function* () {
         )
           return { threadId: shell.id, projectId: shell.projectId };
       }
-      if ((yield* checks.verify(profile.slack)) !== profile.slackState?.identity)
+      if (
+        (yield* checks.verify(profile.slack, input.slackTopic)).identity !==
+        profile.slackState?.identity
+      )
         return yield* new BotError({ reason: "scope" });
     }
     if (input.itemId === undefined && input.request && profile.githubProject && !profile.gmail) {
@@ -549,6 +562,7 @@ const make = Effect.gen(function* () {
     checkSchedule,
     gmailAccounts,
     slack: monitor.subscribe,
+    slackChannels: checks.channels,
   });
 });
 

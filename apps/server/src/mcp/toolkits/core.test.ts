@@ -274,6 +274,13 @@ it.effect(
             return { botId: "orders" };
           }),
         gmailAccounts: () => Effect.die("unexpected account lookup"),
+        slackChannels: () =>
+          Effect.succeed({
+            channels: [
+              { id: "G00000002", name: "releases", isPrivate: true },
+              { id: "C00000001", name: "updates", isPrivate: false },
+            ],
+          }),
         slack: () => Stream.empty,
         project: () => Effect.die("unexpected project lookup"),
         open: () => Effect.die("unexpected thread launch"),
@@ -295,6 +302,7 @@ it.effect(
         ["t3_bot_archive", { botId: "orders", archived: true }],
         ["t3_bot_list", {}],
         ["t3_bot_gmail_accounts", {}],
+        ["t3_bot_slack_channels", { instanceId: "codex" }],
       ] as const) {
         expect(yield* call(name, args, clientScope("full-access")).pipe(Effect.flip)).toMatchObject(
           {
@@ -319,6 +327,27 @@ it.effect(
       expect(changed).toEqual([]);
       expect((yield* call("t3_bot_create", create)).structuredContent).toEqual({ botId: "orders" });
       expect(changed).toEqual([{ type: "create", ...create }]);
+      expect(
+        (yield* call("t3_bot_slack_channels", { instanceId: "codex", query: "#RELEASE" }))
+          .structuredContent,
+      ).toEqual({
+        channels: [{ id: "G00000002", name: "releases", isPrivate: true }],
+      });
+      const slack = { instanceId: "codex", model: "review", target: ["C00000001", "G00000002"] };
+      expect((yield* call("t3_bot_create", { name: "Updates", slack })).structuredContent).toEqual({
+        botId: "orders",
+      });
+      expect(changed[1]).toEqual({
+        type: "create",
+        name: "Updates",
+        slack: {
+          target: "C00000001",
+          additionalChannels: ["G00000002"],
+          modelSelection: { instanceId: "codex", model: "review" },
+          locale: "en",
+          reviewLimit: 0,
+        },
+      });
       expect((yield* call("t3_bot_list", {})).structuredContent).toEqual({
         bots: [
           {

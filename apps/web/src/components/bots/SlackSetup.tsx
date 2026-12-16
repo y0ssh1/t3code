@@ -1,7 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   DEFAULT_SLACK_REVIEW_LIMIT,
-  SlackTarget,
+  SlackChannelIds,
+  slackSelection,
+  type ProviderInstanceId,
   type BotChange,
   type EnvironmentId,
   type ModelSelection,
@@ -33,23 +35,24 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { Textarea } from "../ui/textarea";
 import { SlackReviewSelect } from "./SlackReviewSelect";
 
-const validTarget = Schema.is(SlackTarget);
-function channelId(value: string) {
-  const trimmed = value.trim();
-  const link =
-    /^https:\/\/[a-z0-9-]+\.slack\.com\/(?:archives|client\/[A-Z0-9]+)\/([CG][A-Z0-9]+)(?:[/?#]|$)/i.exec(
-      trimmed,
-    );
-  return (link?.[1] ?? trimmed).toUpperCase();
-}
+import {
+  channelId,
+  channelIds,
+  SlackChannelPicker,
+  type SlackChannelDraft,
+} from "./SlackChannelPicker";
+
+const validChannels = Schema.is(SlackChannelIds);
 
 export function SlackSetup({
   environmentId,
+  supportsChannels,
   busy,
   onSave,
   onClose,
 }: {
   environmentId: EnvironmentId;
+  supportsChannels: boolean;
   busy: boolean;
   onSave: (input: typeof BotChange.Type) => Promise<string | undefined>;
   onClose: () => void;
@@ -74,21 +77,35 @@ export function SlackSetup({
     selection ??
     (preferred && light ? createModelSelection(preferred.instanceId, light.slug) : preferred);
   const [kind, setKind] = useState("mentions");
-  const [channel, setChannel] = useState("");
+  const [draft, setDraft] = useState<{
+    instanceId: ProviderInstanceId;
+    value: SlackChannelDraft;
+  }>();
+  const channels = draft?.instanceId === model?.instanceId ? (draft?.value ?? []) : [];
+  const legacyChannel = typeof channels === "string" ? channels : "";
+  function setChannels(value: SlackChannelDraft) {
+    if (model) setDraft({ instanceId: model.instanceId, value });
+    setError(undefined);
+  }
   const [name, setName] = useState("");
   const [purpose, setPurpose] = useState("");
   const [reviewLimit, setReviewLimit] = useState<SlackReviewLimit>(DEFAULT_SLACK_REVIEW_LIMIT);
-  const target = kind === "channel" ? channelId(channel) : kind;
-  const valid = !!model && validTarget(target);
+  const ids = supportsChannels ? channelIds(channels) : [channelId(legacyChannel)];
+  const source =
+    kind !== "channel" ? { target: kind } : validChannels(ids) ? slackSelection(ids) : null;
+  const valid = !!model && !!source;
   const choices = [
     { value: "mentions", label: gt`Mentions of me` },
     { value: "direct", label: gt`Direct messages` },
-    { value: "channel", label: gt`One channel` },
+    { value: "channel", label: supportsChannels ? gt`Channels` : gt`One channel` },
   ];
   const title = choices.find((item) => item.value === kind)?.label;
-  const fallback = ["Slack", kind === "channel" && validTarget(target) ? target : title].join(
-    " · ",
-  );
+  const first = typeof channels === "string" ? ids[0] : channels[0]?.label;
+  const suffix = ids.length > 1 ? ` +${ids.length - 1}` : "";
+  const fallback =
+    kind === "channel" && source && first
+      ? `Slack · ${first.slice(0, 72 - suffix.length)}${suffix}`
+      : `Slack · ${title}`;
   return (
     <Dialog
       open
@@ -130,18 +147,29 @@ export function SlackSetup({
                 </SelectPopup>
               </Select>
             </div>
-            {kind === "channel" && (
-              <label className="grid gap-1.5">
-                <T>Slack channel link or ID</T>
-                <Input
-                  value={channel}
-                  maxLength={500}
-                  onChange={(e) => setChannel(e.target.value)}
-                  placeholder="https://example.slack.com/archives/C0123456789"
-                  aria-invalid={!!channel.trim() && !validTarget(target)}
+            {kind === "channel" &&
+              model &&
+              (supportsChannels ? (
+                <SlackChannelPicker
+                  key={model.instanceId}
+                  environmentId={environmentId}
+                  instanceId={model.instanceId}
+                  value={channels}
+                  onChange={setChannels}
+                  disabled={busy}
                 />
-              </label>
-            )}
+              ) : (
+                <label className="grid gap-1.5">
+                  <T>Slack channel link or ID</T>
+                  <Input
+                    value={legacyChannel}
+                    maxLength={500}
+                    onChange={(e) => setChannels(e.target.value)}
+                    placeholder="https://example.slack.com/archives/C0123456789"
+                    aria-invalid={!!legacyChannel.trim() && !source}
+                  />
+                </label>
+              ))}
             <label className="grid gap-1.5">
               <T>Name</T>
               <Input
@@ -178,9 +206,10 @@ export function SlackSetup({
                     model.model,
                   )}
                   isComposerOwned={false}
-                  onInstanceModelChange={(instance, slug) =>
-                    setSelection(createModelSelection(instance, slug))
-                  }
+                  onInstanceModelChange={(instance, slug) => {
+                    if (instance !== model.instanceId) setDraft(undefined);
+                    setSelection(createModelSelection(instance, slug));
+                  }}
                 />
               </div>
             ) : (
@@ -190,10 +219,17 @@ export function SlackSetup({
             )}
             <SlackReviewSelect value={reviewLimit} disabled={busy} onChange={setReviewLimit} />
             <p className="text-xs leading-relaxed text-muted-foreground">
-              <T>
-                This bot checks Slack about once a minute without AI. Reviews send excerpts to the
-                selected model. The bot never posts to Slack.
-              </T>{" "}
+              {kind === "channel" && ids.length > 1 ? (
+                <T>
+                  Channels are checked in rotation without AI and share one review limit. Reviews
+                  send excerpts to the selected model. The bot never posts to Slack.
+                </T>
+              ) : (
+                <T>
+                  This bot checks Slack about once a minute without AI. Reviews send excerpts to the
+                  selected model. The bot never posts to Slack.
+                </T>
+              )}{" "}
               {reviewLimit === 0
                 ? gt`Messages wait until you start a review.`
                 : gt`DMs, mentions and urgent messages take priority. Other messages are grouped for about 15 minutes. Automatic reviews are limited to four per hour.`}
@@ -221,12 +257,12 @@ export function SlackSetup({
             size="sm"
             disabled={busy || !valid}
             onClick={() => {
-              if (!valid || !model) return;
+              if (!source || !model) return;
               setError(undefined);
               void onSave({
                 type: "create",
                 name: name.trim() || fallback,
-                slack: { target, locale, modelSelection: model, reviewLimit },
+                slack: { ...source, locale, modelSelection: model, reviewLimit },
                 ...(purpose.trim() ? { purpose: purpose.trim() } : {}),
               }).then(setError);
             }}

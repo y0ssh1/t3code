@@ -23,7 +23,7 @@ The agent can look up connected addresses, create the bot, list bots, and archiv
 
 The host of the thread determines which tools are available. Opening a thread hosted on the standard server in Personal leaves it on the standard server. External MCP clients cannot call the bot tools.
 
-Creating a Slack watch starts monitoring immediately. Watches created in chat default to **Manual only**. You can request automatic reviews with a limit of 6, 12 or 24 attempts per 24 hours. Archiving a bot keeps its threads and stops monitoring. Restoring it can resume monitoring.
+Ask for one Slack bot to watch several channels by name, such as “Watch #orders and #invoices together in one bot called Orders, with manual reviews only.” Creating a Slack watch starts monitoring immediately. Watches created in chat default to **Manual only**. You can request automatic reviews with a limit of 6, 12 or 24 attempts per 24 hours. Archiving a bot keeps its threads and stops monitoring. Restoring it can resume monitoring.
 
 ## Use the same conversations in another T3 Code app
 
@@ -50,9 +50,13 @@ To disconnect, remove the environment in the viewing app or revoke the client on
 
 ## Watch Slack for requests
 
-On desktop or web, choose **Bots → Watch Slack**. Use a local Codex installation with Slack already connected. Choose mentions of you in channels, one-to-one direct messages, or a single channel by link or ID. A channel watch can find relevant messages even if nobody mentions you. Describe what matters and what to ignore, choose the model and automatic review limit, then select **Start watching**. Set up another bot for a different role.
+On desktop or web, choose **Bots → Watch Slack**. Use a local Codex installation with Slack already connected. Under **Watch for**, choose mentions, direct messages or **Channels**.
 
-While the server is awake, the bot searches Slack about once a minute. Searches use your Slack connection without running a model. The bot skips your own messages, bot posts, requests you already answered and simple acknowledgements. For pending mentions it checks one conversation per pass for replies that do not mention you again.
+For a channel watch, choose **Choose channels**, search by name or ID, and check each channel you want to include. A lock marks a private channel. Select **Done** to see your selection. You can also use **Enter manually** to paste channel links or IDs separated by commas or line breaks. Duplicate links to the same channel count once.
+
+Describe what matters and what to ignore, choose the model and automatic review limit, then select **Start watching**. The bot can flag requests even if nobody mentions you. All selected channels share one inbox and one review limit. To change the set, create another watch and pause or archive the previous one.
+
+While the server is awake, the bot usually checks Slack about once a minute. It checks channels in small groups, so larger selections can take longer. If a channel becomes unavailable, the bot shows its name and retries while continuing to check the others. Searches use your Slack connection without running a model. The bot skips your own messages, bot posts, requests you already answered and simple acknowledgements. For pending mentions it checks one conversation per pass for replies that do not mention you again.
 
 ### Control model usage
 

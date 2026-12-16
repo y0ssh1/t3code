@@ -19,20 +19,47 @@ const BotNotes = {
   memory: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(4000))),
 };
 
-export const SlackTarget = Schema.Union([
-  Schema.Literals(["mentions", "direct"]),
-  Schema.String.check(Schema.isPattern(/^[CG][A-Z0-9]{7,31}$/)),
-]);
+export const SlackChannelId = Schema.String.check(Schema.isPattern(/^[CG][A-Z0-9]{7,31}$/));
+const isChannelId = Schema.is(SlackChannelId);
+export const SlackChannelIds = Schema.NonEmptyArray(SlackChannelId).check(
+  Schema.makeFilter((ids) => new Set(ids).size === ids.length),
+);
+export const SlackChannelsInput = Schema.Struct({ instanceId: ProviderInstanceId });
+export const SlackChannel = Schema.Struct({
+  id: SlackChannelId,
+  name: TrimmedNonEmptyString.check(Schema.isMaxLength(120)),
+  isPrivate: Schema.Boolean,
+});
+export type SlackChannel = typeof SlackChannel.Type;
+export const SlackChannels = Schema.Struct({ channels: Schema.Array(SlackChannel) });
+export const SlackTarget = Schema.Union([Schema.Literals(["mentions", "direct"]), SlackChannelId]);
 export const SlackReviewLimit = Schema.Literals([0, 6, 12, 24]);
 export type SlackReviewLimit = typeof SlackReviewLimit.Type;
 export const DEFAULT_SLACK_REVIEW_LIMIT = 12;
 export const SlackSource = Schema.Struct({
   target: SlackTarget,
+  additionalChannels: Schema.optionalKey(SlackChannelIds),
   modelSelection: ModelSelection,
   locale: Schema.String.check(Schema.isPattern(/^[a-zA-Z-]{2,20}$/)),
   reviewLimit: Schema.optionalKey(SlackReviewLimit),
-});
+}).check(
+  Schema.makeFilter(
+    ({ target, additionalChannels }) =>
+      !additionalChannels || (isChannelId(target) && !additionalChannels.includes(target)),
+  ),
+);
 export type SlackSource = typeof SlackSource.Type;
+
+export const slackTargets = (source: SlackSource) => [
+  source.target,
+  ...(source.additionalChannels ?? []),
+];
+
+// Keep the first channel in target so existing single-channel profiles and scope hashes stay intact.
+export function slackSelection(ids: typeof SlackChannelIds.Type) {
+  const [target, next, ...rest] = ids;
+  return next ? { target, additionalChannels: [next, ...rest] as const } : { target };
+}
 
 export const SlackAlert = Schema.Struct({
   topic: Schema.String.check(Schema.isPattern(/^[CDG][A-Z0-9]{7,31}:\d{10}\.\d{6}$/)),
@@ -57,6 +84,7 @@ export const SlackWatchStatus = Schema.Struct({
   checkedAt: Schema.NullOr(IsoDateTime),
   status: Schema.Literals(["watching", "checking", "paused", "unavailable", "failed", "scope"]),
   alerts: Schema.Array(SlackAlert),
+  unavailableChannels: Schema.optionalKey(Schema.Array(SlackChannelId)),
   review: Schema.optionalKey(
     Schema.Struct({
       waiting: Schema.Int,
@@ -132,6 +160,7 @@ export const botGmailAddresses = (gmail: BotSources["gmail"]): readonly string[]
 
 export const BotProfile = Schema.Struct({
   id: BotId,
+  slackChannelNames: Schema.optionalKey(Schema.Record(SlackChannelId, TrimmedNonEmptyString)),
   archived: Schema.optionalKey(Schema.Boolean),
   slackPaused: Schema.optionalKey(Schema.Boolean),
   ...BotSources.fields,

@@ -16,9 +16,10 @@ import * as ServerConfig from "../config.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as BotStore from "./BotStore.ts";
-import { layer as checksLayer, reviewPage, SlackChecks } from "./SlackChecks.ts";
+import * as SlackChannels from "./SlackChannels.ts";
+import { layer as checksLayer, nextScanSeconds, reviewPage, SlackChecks } from "./SlackChecks.ts";
 import * as SlackMonitor from "./SlackMonitor.ts";
-import { reviewPlan } from "./SlackReview.ts";
+import { nextBatch, reviewPlan } from "./SlackReview.ts";
 
 const user = "U00000001";
 const channel = "C00000001";
@@ -109,6 +110,195 @@ function fixture(
 }
 
 describe("Slack watches", () => {
+  it.effect("lists joined channels across pages without exposing descriptions or messages", () =>
+    Effect.gen(function* () {
+      const read: Parameters<typeof reviewPage>[0]["read"] = (tool, args) => {
+        assert.equal(tool, "list_user_channels");
+        assert.equal(args.exclude_archived, true);
+        return Effect.succeed({
+          result:
+            args.cursor === "next"
+              ? "## My Channels (showing 1 of 2 total)\n\n### #approvals\n- **ID:** G00000002\n- **Type:** Private Channel\n- **Purpose:** Internal\n- **Archived:** No"
+              : '## My Channels (showing 1, more results available)\n\n### #reports\n- **ID:** C00000001\n- **Type:** Public Channel\n- **Archived:** No\n\nPagination: More results available. Use cursor: "next"',
+        });
+      };
+      assert.deepEqual(yield* SlackChannels.list({ user, identity, read }), {
+        channels: [
+          { id: "G00000002", name: "approvals", isPrivate: true },
+          { id: channel, name: "reports", isPrivate: false },
+        ],
+      });
+      const repeated = yield* SlackChannels.list({
+        user,
+        identity,
+        read: (tool, args) => read(tool, { ...args, cursor: "" }),
+      }).pipe(Effect.flip);
+      assert.equal(repeated.reason, "slack");
+    }),
+  );
+
+  it.effect("keeps simultaneous posts in selected channels distinct in one review budget", () =>
+    Effect.gen(function* () {
+      const second = "G00000002";
+      const channels = { ...slack, target: channel, additionalChannels: [second] } as const;
+      const read: Parameters<typeof reviewPage>[0]["read"] = (tool, args) => {
+        if (tool === "search_public_and_private") {
+          const id = args.filters === `in:<#${channel}>` ? channel : second;
+          assert.equal(args.filters, `in:<#${id}>`);
+          const post =
+            id === channel
+              ? search
+              : search.replaceAll(channel, id).replace("#reports", "#approvals");
+          return Effect.succeed({
+            results: [post, search.replaceAll(channel, "C00000003")].join("\n"),
+            pagination_info: "End of results",
+          });
+        }
+        assert.equal(tool, "read_thread");
+        assert.include([channel, second], args.channel_id);
+        return Effect.succeed({
+          owner_id: user,
+          slack_data: {
+            schema_version: 1,
+            ok: true,
+            channel_id: args.channel_id,
+            message_ts: root,
+            messages: [request],
+          },
+        });
+      };
+      const conn = { user, identity, read };
+      const prompts: string[] = [];
+      const assess: Parameters<typeof reviewPage>[1] = ({ prompt }) => {
+        prompts.push(prompt);
+        return Effect.succeed(
+          [0, 1].map((index) => ({ index, title: alert.title, action: alert.action })),
+        );
+      };
+      const result = yield* reviewPage(conn, assess, { slack: channels, slackState }, now);
+      assert.deepEqual(
+        result.updates.map((a) => a.topic),
+        [alert.topic, second + ":" + root],
+      );
+      assert.equal(result.reviews?.length, 1);
+      assert.equal(prompts.length, 1);
+      assert.include(prompts[0]!, "#reports");
+      assert.include(prompts[0]!, "#approvals");
+      const later = DateTime.add(now, { minutes: 1 });
+      const again = yield* reviewPage(
+        conn,
+        assess,
+        { slack: channels, slackState: { ...result, alerts: result.updates } },
+        later,
+      );
+      assert.deepEqual(again.queue, []);
+      assert.equal(prompts.length, 1);
+      const manual = { ...channels, reviewLimit: 0 } as const;
+      const waiting = yield* reviewPage(conn, assess, { slack: manual, slackState }, now);
+      assert.equal(prompts.length, 1);
+      assert.equal(waiting.queue?.length, 2);
+      const reviewed = yield* reviewPage(
+        conn,
+        assess,
+        { slack: manual, slackState: { ...waiting, alerts: [] } },
+        later,
+        { manual: true, reserve: () => Effect.succeed(true) },
+      );
+      assert.deepEqual(reviewed.updates, result.updates);
+      assert.equal(prompts.length, 2);
+    }),
+  );
+
+  it.effect("advances the other channels when a deferred thread becomes inaccessible", () =>
+    Effect.gen(function* () {
+      const channels = {
+        ...slack,
+        target: channel,
+        additionalChannels: ["G00000002", "C00000003", "C00000004", "C00000005"],
+      } as const;
+      const item = { ...alert, priority: true, queuedAt: since };
+      const sample = fixture({ results: "No results found." });
+      const result = yield* reviewPage(
+        {
+          ...sample.connection,
+          read: (tool, args) =>
+            tool === "read_thread"
+              ? Effect.fail(new BotError({ reason: "slack" }))
+              : sample.connection.read(tool, args),
+        },
+        sample.assess,
+        { slack: channels, slackState: { ...slackState, queue: [item] } },
+        now,
+      );
+      assert.equal(result.channelWindows?.[0]?.id, "C00000005");
+      assert.equal(result.channelWindows?.find((w) => w.id === channel)?.unavailable, true);
+      assert.deepEqual(result.queue, [item]);
+      assert.deepEqual(sample.prompts, []);
+      const other = { ...item, topic: "G00000002:" + root, priority: false };
+      assert.equal(nextBatch({ ...result, queue: [item, other] })[0]?.topic, other.topic);
+    }),
+  );
+
+  it.effect("rotates channel searches and recovers only the failed or expired windows", () =>
+    Effect.gen(function* () {
+      const channels = {
+        ...slack,
+        target: channel,
+        additionalChannels: ["G00000002", "C00000003", "C00000004", "C00000005"],
+      } as const;
+      const filters: string[] = [];
+      let first = true;
+      const read: Parameters<typeof reviewPage>[0]["read"] = (tool, args) => {
+        assert.equal(tool, "search_public_and_private");
+        filters.push(String(args.filters));
+        if (args.cursor || (first && args.filters === "in:<#G00000002>")) {
+          if (args.cursor) {
+            assert.equal(args.cursor, "first");
+            assert.equal(args.filters, `in:<#${channel}>`);
+          }
+          return Effect.fail(new BotError({ reason: "slack" }));
+        }
+        return Effect.succeed({
+          results: "No results found.",
+          pagination_info:
+            first && args.filters === `in:<#${channel}>`
+              ? "Next page cursor `first`"
+              : "End of results",
+        });
+      };
+      const conn = { user, identity, read };
+      const sample = fixture();
+      const result = yield* reviewPage(conn, sample.assess, { slack: channels, slackState }, now);
+      assert.equal(filters.length, 4);
+      assert.equal(nextScanSeconds(result), 10);
+      assert.equal(result.channelWindows?.[0]?.id, "C00000005");
+      assert.deepEqual(
+        result.channelWindows?.find((w) => w.unavailable),
+        { id: "G00000002", through: since, unavailable: true },
+      );
+      assert.equal(
+        result.channelWindows?.find((w) => w.id === "C00000003")?.through,
+        DateTime.toEpochMillis(now),
+      );
+      first = false;
+      filters.length = 0;
+      const resumed = yield* reviewPage(
+        conn,
+        sample.assess,
+        { slack: channels, slackState: { ...result, alerts: [] } },
+        DateTime.add(now, { seconds: 10 }),
+      );
+      assert.include(filters, "in:<#C00000005>");
+      assert.equal(filters.filter((f) => f === `in:<#${channel}>`).length, 2);
+      assert.equal(
+        resumed.channelWindows?.some((w) => w.unavailable || w.page),
+        false,
+      );
+      assert.equal(resumed.through, DateTime.toEpochMillis(now));
+      assert.deepEqual(sample.prompts, []);
+    }),
+  );
+
   it.effect(
     "trusts only verified content and preserves the window and deduplication across pages",
     () =>
@@ -343,7 +533,8 @@ describe("Slack watches", () => {
           Effect.provideService(
             SlackChecks,
             SlackChecks.of({
-              verify: () => Effect.succeed(identity),
+              channels: retired.channels,
+              verify: () => Effect.succeed({ identity }),
               scan: (source, options) => {
                 const { slackState } = source;
                 calls++;

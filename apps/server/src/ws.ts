@@ -3595,6 +3595,7 @@ const layerWsRpc = (
         const handlers = RemainingWsRpcGroup.of({
           [WS_METHODS.botsList]: (input) => bots.list(input),
           [WS_METHODS.botsGmailAccounts]: (input) => bots.gmailAccounts(input),
+          [WS_METHODS.botsSlackChannels]: (input) => bots.slackChannels(input),
           [WS_METHODS.botsSlackWatch]: (input) => bots.slack(input),
           [WS_METHODS.botsChange]: (input) => bots.change(input),
           [WS_METHODS.botsProject]: (input) => bots.project(input),

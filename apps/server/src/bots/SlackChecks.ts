@@ -1,4 +1,11 @@
-import { BotError, SlackAlert, type SlackSource } from "@t3tools/contracts";
+import {
+  BotError,
+  SlackAlert,
+  type SlackSource,
+  type SlackChannelsInput,
+  type ProviderInstanceId,
+  slackTargets,
+} from "@t3tools/contracts";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -8,6 +15,7 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import * as SlackChannels from "./SlackChannels.ts";
 import type * as BotStore from "./BotStore.ts";
 import { acknowledgement, nextBatch, priority, queueFull, reviewPlan } from "./SlackReview.ts";
 
@@ -27,12 +35,6 @@ const decodeSearch = Schema.decodeUnknownEffect(
   Schema.Struct({
     results: Schema.String,
     pagination_info: Schema.String,
-  }),
-);
-const decodeChannel = Schema.decodeUnknownEffect(
-  Schema.Struct({
-    owner_id: Schema.String,
-    messages: Schema.String,
   }),
 );
 const decodeThread = Schema.decodeUnknownEffect(
@@ -277,16 +279,104 @@ const collectPage = Effect.fn("SlackChecks.collectPage")(function* (
   };
 });
 
+// Slack search cursors belong to one query. Rotate bounded batches so a busy channel
+// cannot monopolize a watch or advance a different channel's unread window.
+const channelsPerPass = 4;
+export function nextScanSeconds(state: Pick<BotStore.SlackState, "page" | "channelWindows">) {
+  const windows = state.channelWindows;
+  if (state.page || windows?.some((w) => w.page && !w.unavailable)) return 10;
+  if (!windows || windows.length <= channelsPerPass) return 60;
+  return Math.max(10, Math.ceil((60 * channelsPerPass) / windows.length));
+}
+
+const collectChannels = Effect.fn("SlackChecks.collectChannels")(function* (
+  connection: Connection,
+  targets: readonly string[],
+  state: BotStore.SlackState,
+  time: number,
+) {
+  const windows: readonly BotStore.ChannelWindow[] =
+    state.channelWindows ?? targets.map((id) => ({ id, through: state.through }));
+  const ids = new Set(windows.map((w) => w.id));
+  if (windows.length !== targets.length || targets.some((id) => !ids.has(id)))
+    return yield* new BotError({ reason: "scope" });
+  // Keep seen IDs in selection order even as the scan rotates, avoiding idle writes.
+  const seen = new Map<string, string[]>(targets.map((id) => [id, []]));
+  for (const key of state.seen) seen.get(key.split(":", 1)[0]!)?.push(key);
+  const batch = windows.slice(0, channelsPerPass);
+  const results = yield* Effect.forEach(
+    batch,
+    Effect.fnUntraced(function* (window) {
+      const { id, page, through } = window;
+      const since = {
+        identity: state.identity,
+        since: state.since,
+        alerts: state.alerts,
+        through,
+        seen: seen.get(id)!,
+      };
+      const run = (resume: boolean) =>
+        collectPage(
+          connection,
+          id,
+          {
+            ...since,
+            ...(resume && page ? { page } : {}),
+          },
+          time,
+        );
+      return yield* run(true).pipe(
+        Effect.catchIf(
+          (error) => !!page && error.reason === "slack",
+          () => run(false),
+        ),
+        Effect.map(({ window: next, candidates }) => ({
+          window: { id, through: next.through, ...(next.page ? { page: next.page } : {}) },
+          seen: next.seen,
+          candidates,
+        })),
+        Effect.catchIf(
+          (error) => error.reason === "slack",
+          () =>
+            Effect.succeed({
+              window: { ...window, unavailable: true },
+              seen: since.seen,
+              candidates: [],
+            }),
+        ),
+      );
+    }),
+    { concurrency: 2 },
+  );
+  const channelWindows: readonly BotStore.ChannelWindow[] = [
+    ...windows.slice(batch.length),
+    ...results.map((r) => r.window),
+  ];
+  const active = channelWindows.filter((w) => !w.unavailable);
+  for (const result of results) seen.set(result.window.id, result.seen);
+  return {
+    candidates: results.flatMap((r) => r.candidates),
+    window: {
+      through: active.length ? Math.min(...active.map((w) => w.through)) : state.through,
+      channelWindows,
+      seen: [...seen.values()].flat(),
+    },
+  };
+});
+
 const reload = Effect.fn("SlackChecks.reload")(function* (
   connection: Connection,
   entry: BotStore.QueuedConversation,
-  target: string,
+  slack: SlackSource,
 ) {
+  const { target } = slack;
   const [channel, root] = entry.topic.split(":");
   if (
     !channel ||
     !root ||
-    (isChannel(target) ? channel !== target : (target === "direct") !== channel.startsWith("D"))
+    (isChannel(target)
+      ? !slackTargets(slack).includes(channel)
+      : (target === "direct") !== channel.startsWith("D"))
   )
     return yield* new BotError({ reason: "scope" });
   const hit = { ...entry, channel, root, id: channel + ":" + entry.timestamp };
@@ -340,11 +430,14 @@ export const reviewPage = Effect.fn("SlackChecks.reviewPage")(function* (
           through: state.through,
           seen: state.seen,
           ...(state.page ? { page: state.page } : {}),
+          ...(state.channelWindows ? { channelWindows: state.channelWindows } : {}),
           ...(state.followed ? { followed: state.followed } : {}),
         },
         candidates: [],
       }
-    : yield* collectPage(connection, target, state, time);
+    : slack.additionalChannels
+      ? yield* collectChannels(connection, slackTargets(slack), state, time)
+      : yield* collectPage(connection, target, state, time);
   const verified = new Map<string, Candidate>();
   for (const item of incoming) {
     const { topic, timestamp, source, url } = item.hit;
@@ -378,14 +471,14 @@ export const reviewPage = Effect.fn("SlackChecks.reviewPage")(function* (
   });
   const manual = !!options?.manual;
   if (!queue.length || (!manual && (nextAt === undefined || time < nextAt))) return result([]);
-  const batch = nextBatch({ queue });
+  const batch = nextBatch({ ...state, queue });
   // Re-fetch deferred references so an intervening answer or deletion cancels the review.
   const rechecked = yield* Effect.forEach(
     batch,
     (entry) => {
       const fresh = verified.get(entry.topic);
       if (fresh) return Effect.succeed(fresh);
-      return reload(connection, entry, target).pipe(
+      return reload(connection, entry, slack).pipe(
         Effect.catchIf(
           (error) => error.reason === "slack",
           () => Effect.undefined,
@@ -395,7 +488,17 @@ export const reviewPage = Effect.fn("SlackChecks.reviewPage")(function* (
     { concurrency: 2 },
   );
   // An inaccessible thread must not block unrelated requests or consume a review on its own.
-  if (rechecked.every((item) => item === undefined)) return yield* unavailable();
+  if (rechecked.every((item) => item === undefined)) {
+    const progress = result([]);
+    if (!progress.channelWindows) return yield* unavailable();
+    const blocked = new Set(batch.map(({ topic }) => topic.split(":", 1)[0]));
+    return {
+      ...progress,
+      channelWindows: progress.channelWindows.map((w) =>
+        blocked.has(w.id) ? { ...w, unavailable: true } : w,
+      ),
+    };
+  }
   const candidates = rechecked.filter((item) => item != null);
   const updates: SlackAlert[] = [];
   if (candidates.length) {
@@ -405,7 +508,11 @@ export const reviewPage = Effect.fn("SlackChecks.reviewPage")(function* (
       "When a previous suggestion exists, flag only a new request or a material change to the decision, deadline or blocker. Acknowledgements and repeats need no alert.",
       "For each alert write a short concrete title explaining what needs attention, then an action with evidence and a proposed next step. Plain text only, no URLs, IDs or invented facts.",
       `Language: ${locale}. Current time: ${DateTime.formatIso(now)}. Recipient: <@${connection.user}>.`,
-      yield* encode({ purpose, memory, target }).pipe(Effect.mapError(BotError.wrap("analysis"))),
+      yield* encode({
+        purpose,
+        memory,
+        target: slack.additionalChannels ? "channels" : target,
+      }).pipe(Effect.mapError(BotError.wrap("analysis"))),
       yield* encode(payload(candidates, state.alerts)).pipe(
         Effect.mapError(BotError.wrap("analysis")),
       ),
@@ -442,7 +549,13 @@ export const reviewPage = Effect.fn("SlackChecks.reviewPage")(function* (
 export class SlackChecks extends Context.Service<
   SlackChecks,
   {
-    readonly verify: (source: SlackSource) => Effect.Effect<string, BotError>;
+    readonly channels: (
+      input: typeof SlackChannelsInput.Type,
+    ) => ReturnType<typeof SlackChannels.list>;
+    readonly verify: (
+      source: SlackSource,
+      topic?: string,
+    ) => ReturnType<typeof SlackChannels.verify>;
     readonly scan: (source: Source, options: ReviewOptions) => Effect.Effect<ScanResult, BotError>;
   }
 >()("t3/bots/SlackChecks") {}
@@ -451,10 +564,9 @@ const make = Effect.gen(function* () {
   const registry = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
   const gate = yield* ProviderInstallationGate.ProviderInstallationGate;
   const usingSlack = Effect.fn("SlackChecks.usingSlack")(function* <A>(
-    source: SlackSource,
+    id: ProviderInstanceId,
     use: (connection: Connection, assess: Slack["assess"]) => Effect.Effect<A, BotError>,
   ) {
-    const id = source.modelSelection.instanceId;
     // Startup can replace the provider while the installation gate waits. A retired
     // connection interrupts its own readers, which should retry with the next scan.
     return yield* gate
@@ -468,36 +580,22 @@ const make = Effect.gen(function* () {
       )
       .pipe(Effect.catchCauseIf(Cause.hasInterruptsOnly, () => Effect.fail(unavailable())));
   });
-  const verify = Effect.fn("SlackChecks.verify")(function* (source: SlackSource) {
-    return yield* usingSlack(
-      source,
-      Effect.fnUntraced(function* (connection) {
-        if (isChannel(source.target)) {
-          const now = Math.ceil(DateTime.toEpochMillis(yield* DateTime.now) / 1000);
-          const channel = yield* decodeChannel(
-            yield* connection.read("read_channel", {
-              channel_id: source.target,
-              oldest: String(now),
-              limit: 1,
-              response_format: "detailed",
-            }),
-          ).pipe(Effect.mapError(BotError.wrap("slack")));
-          if (
-            channel.owner_id !== connection.user ||
-            !channel.messages.includes(`(${source.target})`)
-          )
-            return yield* unavailable();
-        }
-        return connection.identity;
-      }),
+  const channels = Effect.fn("SlackChecks.channels")(function* ({
+    instanceId,
+  }: typeof SlackChannelsInput.Type) {
+    return yield* usingSlack(instanceId, (connection) => SlackChannels.list(connection));
+  });
+  const verify = Effect.fn("SlackChecks.verify")(function* (source: SlackSource, topic?: string) {
+    return yield* usingSlack(source.modelSelection.instanceId, (connection) =>
+      SlackChannels.verify(connection, source, topic),
     );
   });
   const scan = Effect.fn("SlackChecks.scan")(function* (source: Source, options: ReviewOptions) {
     const now = yield* DateTime.now;
-    return yield* usingSlack(source.slack, (connection, assess) =>
+    return yield* usingSlack(source.slack.modelSelection.instanceId, (connection, assess) =>
       reviewPage(connection, assess, source, now, options),
     );
   });
-  return SlackChecks.of({ verify, scan });
+  return SlackChecks.of({ channels, verify, scan });
 });
 export const layer = Layer.effect(SlackChecks, make);
