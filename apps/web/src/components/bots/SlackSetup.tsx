@@ -24,6 +24,7 @@ import {
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Textarea } from "../ui/textarea";
+import { FollowUpHint } from "./FollowUps";
 import { ReviewLimitSelect } from "./ReviewLimitSelect";
 
 import {
@@ -178,6 +179,7 @@ export function SlackSetup({
               </p>
             )}
             <ReviewLimitSelect value={reviewLimit} disabled={busy} onChange={setReviewLimit} />
+            {reviewLimit > 0 && <FollowUpHint />}
             <p className="text-xs leading-relaxed text-muted-foreground">
               {kind === "channel" && ids.length > 1 ? (
                 <T>

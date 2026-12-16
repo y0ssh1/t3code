@@ -7,6 +7,7 @@ import {
   type BotComparisonConfig,
   type BotProject,
 } from "@t3tools/contracts";
+import * as FollowUps from "./FollowUps.ts";
 import type { Profile } from "./BotStore.ts";
 import { previousFinding, type Watch } from "./WatchState.ts";
 
@@ -22,9 +23,14 @@ const common = new Set(
 );
 function searchable(entry: Observation) {
   const source = entry.source;
+  const text = normalize(
+    `${source.kind === "thread" ? source.title : source.subject} ${entry.text}`,
+  );
   return {
     entry,
-    text: normalize(`${source.kind === "thread" ? source.title : source.subject} ${entry.text}`),
+    text,
+    referencesIssue:
+      entry.links.length > 0 || /#\d+|github\.com\/[^/\s]+\/[^/\s]+\/issues\/\d+/.test(text),
     links: entry.links.map(normalize),
   };
 }
@@ -51,7 +57,7 @@ function rank(
   const terms = keywords(title);
   const short = new RegExp(`(^|[\\s(（、・:])#${issue.number}(?!\\d)`, "u");
   return observations
-    .flatMap(({ entry, text, links }) => {
+    .flatMap(({ entry, text, links, referencesIssue }) => {
       let score = 0;
       if (
         links.includes(url) ||
@@ -64,6 +70,8 @@ function rank(
       else if (uniqueNumber && short.test(text)) score = 60;
       else if (title.length >= 4 && text.includes(title)) score = 50;
       else {
+        // Shared words like "launch" must not move a promise from one issue to another.
+        if (referencesIssue) return [];
         let matches = 0;
         for (const term of terms) {
           if (!text.includes(term)) continue;
@@ -113,7 +121,7 @@ export function planReview(
   manual: boolean,
 ) {
   const recent = [...observations(threads), ...mail].map(searchable);
-  const previous = new Map(watch.compared?.map((r) => [r.topic, r.basis]));
+  const previous = new Map(watch.compared?.map((r) => [r.topic, r]));
   const open = board.items.filter((item) => item.issue && !item.issue.closed);
   const numbers = new Map<number, number>();
   for (const { issue } of open) numbers.set(issue!.number, (numbers.get(issue!.number) ?? 0) + 1);
@@ -151,13 +159,20 @@ export function planReview(
           target: item.target,
           candidate: item.candidate,
         };
-        const basis = canonicalJsonDigest([
-          notes,
-          facts,
-          date,
-          evidence.map(({ source, text }) => [source, text]),
-        ]);
+        const excerpts = evidence.map(({ source, text }) => [source, text]);
+        const basis = canonicalJsonDigest([notes, facts, date, excerpts]);
+        const revision = canonicalJsonDigest([notes, facts, excerpts]);
+        const seen = previous.get(topic);
+        const recheck = seen?.recheck;
+        // A calendar rollover alone shouldn't wake a check planned for later that day.
+        const changed = recheck ? seen.revision !== revision : seen?.basis !== basis;
+        if (recheck && !changed && seen.basis !== basis) previous.set(topic, { ...seen, basis });
+        const due = !!recheck && recheck.at <= now;
         return {
+          recheck,
+          changed,
+          revision,
+          due,
           item,
           facts,
           basis,
@@ -166,23 +181,31 @@ export function planReview(
           address,
           evidence,
           date,
-          score: (ranked[0]?.score ?? 0) + (date ? 8 : 0),
+          score: (ranked[0]?.score ?? 0) + (date ? 8 : 0) + (due ? 200 : 0),
         };
       });
     })
     .sort((a, b) => b.score - a.score || b.item.updatedAt.localeCompare(a.item.updatedAt));
-  const remaining = rows.filter((row) => previous.get(row.topic) !== row.basis);
-  const queue = manual && !remaining.length ? rows : remaining;
+  const remaining = rows.filter((row) => row.changed || row.due);
+  const queue = manual && !remaining.length ? rows.filter((row) => !row.recheck) : remaining;
   const batch = queue.filter((row) => row.address === queue[0]?.address).slice(0, 8);
   const allowed = new Set(rows.map((row) => row.topic));
-  const results = (reviewed: boolean) => {
-    if (reviewed) for (const row of batch) previous.set(row.topic, row.basis);
+  const slots = config.limit
+    ? FollowUps.limit -
+      FollowUps.pending(watch.compared ?? []).length +
+      batch.filter((row) => row.recheck).length
+    : 0;
+  const results = (scheduled?: ReadonlyMap<string, FollowUps.FollowUp>) => {
+    if (scheduled) {
+      for (const { topic, basis, revision } of batch) {
+        const recheck = scheduled.get(topic);
+        previous.set(topic, { topic, basis, ...(recheck ? { recheck, revision } : {}) });
+      }
+    }
     return {
-      compared: [...previous]
-        .filter(([topic]) => allowed.has(topic))
-        .map(([topic, basis]) => ({ topic, basis })),
-      pendingComparisons: Math.max(0, remaining.length - (reviewed ? batch.length : 0)),
+      compared: [...previous.values()].filter((r) => allowed.has(r.topic)),
+      pendingComparisons: Math.max(0, remaining.length - (scheduled ? batch.length : 0)),
     };
   };
-  return { batch, results };
+  return { batch, slots, results };
 }

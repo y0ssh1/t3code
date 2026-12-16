@@ -110,6 +110,67 @@ function fixture(
 }
 
 describe("Slack watches", () => {
+  it.effect(
+    "holds a Slack decision until its checkpoint and skips AI after the recipient replies",
+    () =>
+      Effect.gen(function* () {
+        const original = fixture();
+        const at = DateTime.add(now, { minutes: 45 });
+        const defer =
+          (due: DateTime.Utc): Parameters<typeof reviewPage>[1] =>
+          () =>
+            Effect.succeed([
+              {
+                index: 0,
+                title: "Report",
+                action: "Check whether the figures arrived",
+                recheckAt: DateTime.formatIso(due),
+              },
+            ]);
+        const planned = yield* reviewPage(
+          original.connection,
+          defer(at),
+          { slack, slackState },
+          now,
+        );
+        assert.deepEqual(planned.updates, []);
+        const state = { ...slackState, ...planned };
+        const quiet = fixture({ results: "No results found." });
+        const early = yield* quiet.run(state, slack.target, DateTime.add(now, { minutes: 44 }));
+        assert.lengthOf(early.queue!, 1);
+        assert.lengthOf(quiet.queries, 1);
+        assert.deepEqual(quiet.prompts, []);
+        const answered = fixture({
+          results: "No results found.",
+          messages: [request, { ts: reply, user, text: "I have the figures." }],
+        });
+        const dropped = yield* answered.run(state, slack.target, at);
+        assert.deepEqual(dropped.queue, []);
+        assert.deepEqual(answered.prompts, []);
+        assert.lengthOf(dropped.reviews!, 1);
+        const outstanding = yield* quiet.run(state, slack.target, at);
+        assert.include(quiet.prompts[0]!, "Check whether the figures arrived");
+        assert.equal(outstanding.updates[0]?.topic, alert.topic);
+        assert.deepEqual(outstanding.queue, []);
+        const later = DateTime.add(at, { hours: 1 });
+        const again = yield* reviewPage(
+          quiet.connection,
+          defer(later),
+          { slack, slackState: state },
+          at,
+        );
+        assert.lengthOf(again.queue!, 1);
+        const exhausted = yield* reviewPage(
+          quiet.connection,
+          defer(DateTime.add(later, { hours: 2 })),
+          { slack, slackState: { ...state, ...again } },
+          later,
+        );
+        assert.deepEqual(exhausted.queue, []);
+        assert.deepEqual(exhausted.updates, []);
+        assert.lengthOf(exhausted.reviews!, 3);
+      }),
+  );
   it.effect("lists joined channels across pages without exposing descriptions or messages", () =>
     Effect.gen(function* () {
       const read: Parameters<typeof reviewPage>[0]["read"] = (tool, args) => {
@@ -235,7 +296,10 @@ describe("Slack watches", () => {
       assert.deepEqual(result.queue, [item]);
       assert.deepEqual(sample.prompts, []);
       const other = { ...item, topic: "G00000002:" + root, priority: false };
-      assert.equal(nextBatch({ ...result, queue: [item, other] })[0]?.topic, other.topic);
+      assert.equal(
+        nextBatch({ ...result, queue: [item, other] }, DateTime.toEpochMillis(now))[0]?.topic,
+        other.topic,
+      );
     }),
   );
 

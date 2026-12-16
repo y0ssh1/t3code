@@ -36,6 +36,7 @@ import { useOpenLink } from "~/browser/useOpenLink";
 import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { FollowUps } from "./FollowUps";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import {
@@ -398,6 +399,11 @@ export function WatchInbox({
           </p>
         )}
       </div>
+      <FollowUps
+        items={details.followUps}
+        disabled={busy}
+        cancel={(id) => void submit({ type: "cancelFollowUp", ...ref, id })}
+      />
       {done.length > 0 && (
         <details>
           <summary className="cursor-pointer text-sm text-muted-foreground">

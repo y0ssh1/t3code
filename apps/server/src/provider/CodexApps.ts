@@ -109,15 +109,17 @@ export const gmailAccounts = Effect.fn("CodexApps.gmailAccounts")(
 const decodeText = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
 const gmailSearch = "gmail.search_emails";
 const gmailRead = "gmail.read_email";
+const gmailThread = "gmail.read_email_thread";
 const acquireMail = Effect.fn("CodexApps.acquireMail")(
   function* (launch: Launch) {
     const { tools, client, thread } = yield* connect(launch, "gmail");
     const profiles = connections(tools, "gmail.get_profile");
     const search = connections(tools, gmailSearch);
     const read = connections(tools, gmailRead);
+    const threads = connections(tools, gmailThread);
     const call = Effect.fn("CodexApps.readMail")(
       function* (
-        tool: typeof gmailSearch | typeof gmailRead,
+        tool: typeof gmailSearch | typeof gmailRead | typeof gmailThread,
         link: string,
         args: Record<string, Schema.Json>,
       ) {
@@ -137,7 +139,7 @@ const acquireMail = Effect.fn("CodexApps.acquireMail")(
       Effect.timeout("20 seconds"),
       Effect.mapError(BotError.wrap("gmail")),
     );
-    return { profiles, search, read, call };
+    return { profiles, search, read, threads, call };
   },
   Effect.timeout("30 seconds"),
   Effect.mapError(BotError.wrap("gmail")),
@@ -147,7 +149,7 @@ export const makeMail = Effect.fn("CodexApps.makeMail")(function* (launch: Launc
   const ref = yield* RcRef.make({ acquire: acquireMail(launch), idleTimeToLive: "3 minutes" });
   const invalidate = RcRef.invalidate(ref);
   const watch: NonNullable<ProviderInstance["gmailWatch"]> = RcRef.get(ref).pipe(
-    Effect.map(({ profiles, search, read, call }) => ({
+    Effect.map(({ profiles, search, read, threads, call }) => ({
       invalidate,
       mailbox: (address) => {
         const key = address.toLowerCase();
@@ -162,6 +164,14 @@ export const makeMail = Effect.fn("CodexApps.makeMail")(function* (launch: Launc
               max_results: 25,
               ...(page ? { next_page_token: page } : {}),
             }).pipe(Effect.onError(() => invalidate)),
+          ...(threads.get(key)?.link === link
+            ? {
+                latestInThread: (threadId: string) =>
+                  call(gmailThread, link, { thread_id: threadId, max_messages: 1 }).pipe(
+                    Effect.onError(() => invalidate),
+                  ),
+              }
+            : {}),
           metadata: (messageId) =>
             call(gmailRead, link, {
               message_id: messageId,

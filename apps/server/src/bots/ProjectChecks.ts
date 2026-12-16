@@ -14,6 +14,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type { Profile } from "./BotStore.ts";
 import type { GitHubProjects } from "./GitHubProjects.ts";
+import * as FollowUps from "./FollowUps.ts";
 import * as MailChecks from "./MailChecks.ts";
 import { planReview, type Observation } from "./ProjectReview.ts";
 import { budget, type Watch } from "./WatchState.ts";
@@ -108,6 +109,7 @@ const mailForProject = Effect.fn("ProjectChecks.mailForProject")(function* (
 type Batch = ReturnType<typeof planReview>["batch"];
 const compare = Effect.fn("ProjectChecks.compare")(function* (input: {
   batch: Batch;
+  slots: number;
   config: BotComparisonConfig;
   profile: Profile;
   now: number;
@@ -116,9 +118,9 @@ const compare = Effect.fn("ProjectChecks.compare")(function* (input: {
 }) {
   const { batch, config, profile, now, reviewer, onUsage } = input;
   const text = yield* encode({
-    task: "Compare the open GitHub issues with the dated observations for each. Find concrete status, date or ownership discrepancies, decisions missing from the board and review dates at risk. A candidate is not an assignee. Target is a review date. Ask a specific update question with short supporting facts and dates. Avoid generic reminders, guesses, and treating plans as completed. A previous finding marked handled needs a genuinely new decision to be raised again. Do not restate it in different words. Keep unresolved findings only while the current evidence supports them. For each alert return its zero-based index and evidence numbers from that issue only. Cite both sources when comparing them. If no observation is provided, flag only actionable review timing and use an empty evidence list. Never invent sources, include URLs or perform work. No alerts if unsure.",
+    task: "Compare each open GitHub issue with its dated observations. Target is a review date, not the due date of every intermediate step. Candidate is not an assignee. Choose LATER for a promised future update that fits before the review. Check at that milestone. It is normal for the issue to still be in progress. Do not ask for confirmation early. Choose NOW for a real conflict, a decision missing from the board, a review date at risk or a reported completion still marked in progress. Ask a specific question with facts and dates. Never treat a plan as completion. Omit resolved findings. A handled item needs a new decision to resurface. Use the zero-based index and evidence numbers from this issue only. Cite both sources when comparing. Without observations flag only actionable review timing and use empty evidence. No URLs, guesses or actions.",
+    ...FollowUps.policy(now, input.slots > 0),
     language: config.locale,
-    asOf: iso(now),
     purpose: profile.purpose,
     notes: profile.memory,
     issues: batch.map((row, index) => ({
@@ -126,11 +128,12 @@ const compare = Effect.fn("ProjectChecks.compare")(function* (input: {
       ...row.facts,
       reviewWindow: row.date,
       previous: row.previous,
+      followUp: FollowUps.context(row.recheck),
       observations: row.evidence.map(({ source, text }, evidence) => ({
         evidence,
         kind: source.kind,
         title: source.kind === "gmail" ? source.subject : source.title,
-        at: source.at,
+        at: FollowUps.localTime(source.at),
         excerpt: text,
       })),
     })),
@@ -141,15 +144,32 @@ const compare = Effect.fn("ProjectChecks.compare")(function* (input: {
     onUsage,
   });
   const updates: BotInsight[] = [];
+  const scheduled = new Map<string, FollowUps.FollowUp>();
   const cleared = new Set(batch.map((row) => row.topic));
   for (const r of results) {
     const row = batch[r.index];
-    if (!row || updates.some((a) => a.topic === row.topic)) continue;
+    if (!row || scheduled.has(row.topic) || updates.some((a) => a.topic === row.topic)) continue;
     // An invalid citation should never dismiss an earlier, properly sourced finding.
     cleared.delete(row.topic);
     const entries = [...new Set(r.evidence)].map((i) => row.evidence[i]?.source);
     if (entries.some((e) => !e) || (!entries.length && (row.evidence.length || !row.date)))
       continue;
+    if (r.recheckAt != null) {
+      if (scheduled.size >= input.slots) continue;
+      const check = FollowUps.plan(
+        r,
+        {
+          kind: "issue",
+          repository: row.facts.repository,
+          number: row.facts.number,
+          ...(row.address ? { address: row.address } : {}),
+        },
+        now,
+        row.changed ? undefined : row.recheck,
+      );
+      if (check) scheduled.set(row.topic, check);
+      continue;
+    }
     const item = {
       topic: row.topic,
       version: row.basis,
@@ -170,7 +190,7 @@ const compare = Effect.fn("ProjectChecks.compare")(function* (input: {
     };
     if (valid(item)) updates.push(item);
   }
-  return { updates, cleared };
+  return { updates, cleared, scheduled };
 });
 
 export const scan = Effect.fn("ProjectChecks.scan")(function* (input: {
@@ -206,7 +226,7 @@ export const scan = Effect.fn("ProjectChecks.scan")(function* (input: {
     }),
   );
   const { allowed, reviews, last } = budget(watch, now);
-  const next = { ...watch, checked: now, ...plan.results(false) };
+  const next = { ...watch, checked: now, ...plan.results() };
   if (!plan.batch.length || (!manual && (!allowed || now - last < 5 * 60000))) {
     yield* save(next, false, [], retired);
     return;
@@ -214,7 +234,8 @@ export const scan = Effect.fn("ProjectChecks.scan")(function* (input: {
   let tokens = 0;
   const charged = () => [...reviews, { at: now, manual, tokens }];
   yield* save({ ...next, reviews: charged() }, true, [], retired);
-  const { updates, cleared } = yield* compare({
+  const { updates, cleared, scheduled } = yield* compare({
+    slots: plan.slots,
     batch: plan.batch,
     config,
     profile,
@@ -226,5 +247,5 @@ export const scan = Effect.fn("ProjectChecks.scan")(function* (input: {
   });
   // A previously flagged issue can now agree with the evidence even though it is still open.
   for (const topic of cleared) retired.add(topic);
-  yield* save({ ...next, reviews: charged(), ...plan.results(true) }, false, updates, retired);
+  yield* save({ ...next, reviews: charged(), ...plan.results(scheduled) }, false, updates, retired);
 });

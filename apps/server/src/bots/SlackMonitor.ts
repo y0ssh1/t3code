@@ -8,6 +8,7 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as BotStore from "./BotStore.ts";
 import * as SlackChecks from "./SlackChecks.ts";
+import * as FollowUps from "./FollowUps.ts";
 import { nextBatch, reviewPlan } from "./SlackReview.ts";
 
 export function mergeAlerts(current: readonly SlackAlert[], updates: readonly SlackAlert[]) {
@@ -80,9 +81,10 @@ export const make = Effect.fn("SlackMonitor.make")(function* () {
         ...(unavailableChannels?.length ? { unavailableChannels } : {}),
         review: {
           ...usage,
+          followUps: FollowUps.upcoming(FollowUps.pending(slackState.queue ?? [])),
           ...(usage.waiting > 0 && !profile.slackPaused
             ? {
-                sources: nextBatch(slackState).map(({ source, timestamp, url }) => ({
+                sources: nextBatch(slackState, now).map(({ source, timestamp, url }) => ({
                   source,
                   timestamp,
                   url,
