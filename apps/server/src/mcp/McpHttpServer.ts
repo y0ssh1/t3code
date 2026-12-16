@@ -88,6 +88,8 @@ import { ThemeToolkit } from "./toolkits/theme/tools.ts";
 import * as ThemeHandlers from "./toolkits/theme/handlers.ts";
 import { ProjectToolkit } from "./toolkits/project/tools.ts";
 import * as ProjectHandlers from "./toolkits/project/handlers.ts";
+import { BotToolkit } from "./toolkits/bots/tools.ts";
+import * as BotHandlers from "./toolkits/bots/handlers.ts";
 import { AttachmentToolkit } from "./toolkits/attachment/tools.ts";
 import * as AttachmentHandlers from "./toolkits/attachment/handlers.ts";
 import { ThreadToolkit } from "./toolkits/thread/tools.ts";
@@ -1612,6 +1614,8 @@ export const layerProjectRegistration = servedToolkitRegistration(
   ProjectHandlers.layer,
 );
 
+export const layerBotToolkit = servedToolkitRegistration(BotToolkit, BotHandlers.layer);
+
 // Reports may name any tool this server advertises, read when a report arrives.
 const layerFeedbackToolkit = servedToolkitRegistration(
   FeedbackToolkit,
@@ -1690,6 +1694,7 @@ export const layerTools = Layer.mergeAll(
   layerWorkflowToolkit,
   layerAttachmentToolkit,
   layerProjectRegistration,
+  layerBotToolkit,
   layerFeedbackToolkit,
   layerEnvironmentToolkit,
   layerThemeToolkit,

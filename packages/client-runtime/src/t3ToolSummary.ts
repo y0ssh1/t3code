@@ -647,6 +647,16 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "bot-read":
+      label = done
+        ? resolve(msg("Checked bot settings"))
+        : resolve(msg("Tried to check bot settings"));
+      break;
+    case "bot-change":
+      label = done
+        ? resolve(msg("Updated bot settings"))
+        : resolve(msg("Tried to update bot settings"));
+      break;
     case "project-create": {
       const count = countEntities(projectIds);
       label = done
