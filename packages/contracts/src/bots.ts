@@ -8,6 +8,7 @@ import {
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
 import { ModelSelection } from "./modelSelection.ts";
+import { ProviderInstanceId } from "./providerInstance.ts";
 
 export const isBotThread = (id: ThreadId) => id.startsWith("personal-bot-");
 
@@ -78,15 +79,43 @@ export const SlackWatchStatus = Schema.Struct({
 export type SlackWatchStatus = typeof SlackWatchStatus.Type;
 export const SlackWatchList = Schema.Array(SlackWatchStatus);
 
+export const BotGmailAddress = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(254),
+  Schema.isPattern(/^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/),
+);
+export const BotGmailAddresses = Schema.NonEmptyArray(BotGmailAddress).check(
+  Schema.isMaxLength(32),
+  Schema.makeFilter(
+    (addresses) => new Set(addresses.map((email) => email.toLowerCase())).size === addresses.length,
+  ),
+);
+export const BotGmailInput = Schema.Struct({
+  instanceId: Schema.optionalKey(ProviderInstanceId),
+});
+export const BotGmailOptions = Schema.Struct({
+  instances: Schema.Array(
+    Schema.Struct({ instanceId: ProviderInstanceId, displayName: Schema.String }),
+  ),
+  ...BotGmailInput.fields,
+  accounts: Schema.Array(
+    Schema.Struct({ email: BotGmailAddress, label: Schema.optionalKey(TrimmedNonEmptyString) }),
+  ),
+});
+export type BotGmailOptions = typeof BotGmailOptions.Type;
+
 export const BotSources = Schema.Struct({
   ...BotNotes,
   slack: Schema.optionalKey(SlackSource),
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(80)),
   gmail: Schema.optionalKey(
-    TrimmedNonEmptyString.check(
-      Schema.isMaxLength(254),
-      Schema.isPattern(/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/),
-    ),
+    // Keep old addresses byte-for-byte so the scope hashes of existing threads stay valid.
+    Schema.Union([
+      TrimmedNonEmptyString.check(
+        Schema.isMaxLength(254),
+        Schema.isPattern(/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/),
+      ),
+      Schema.Struct({ accounts: BotGmailAddresses, ...BotGmailInput.fields }),
+    ]),
   ),
   githubProject: Schema.optionalKey(
     TrimmedNonEmptyString.check(
@@ -97,6 +126,9 @@ export const BotSources = Schema.Struct({
   ),
 });
 export type BotSources = typeof BotSources.Type;
+
+export const botGmailAddresses = (gmail: BotSources["gmail"]): readonly string[] =>
+  typeof gmail === "string" ? [gmail] : (gmail?.accounts ?? []);
 
 export const BotProfile = Schema.Struct({
   id: BotId,
@@ -197,6 +229,7 @@ export class BotError extends Schema.TaggedError<BotError>()("BotError", {
     "busy",
     "scope",
     "slack",
+    "gmail",
     "analysis",
   ]),
 }) {
@@ -228,6 +261,8 @@ export class BotError extends Schema.TaggedError<BotError>()("BotError", {
         return "The bot's source or workspace changed. Start a separate conversation.";
       case "slack":
         return "Could not read Slack. Check the selected local Codex connection and channel access.";
+      case "gmail":
+        return "Check the Gmail accounts connected to this Codex instance and try again.";
       case "analysis":
         return "Could not review Slack updates. Check the selected Codex model.";
     }

@@ -1869,7 +1869,13 @@ export const layer: Layer.Layer<
               )).subagents,
             });
       const botContext = isBotThread(threadId)
-        ? BotStore.botContext(yield* botStore.binding(threadId, projection.thread.projectId))
+        ? BotStore.botContext(
+            yield* botStore.binding(
+              threadId,
+              projection.thread.projectId,
+              run.modelSelection.instanceId,
+            ),
+          )
         : "";
       const turnContext = [
         botContext,

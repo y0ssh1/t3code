@@ -6,6 +6,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   CommandId,
+  botGmailAddresses,
   type BotChange,
   type BotList,
   type BotProfile,
@@ -109,6 +110,7 @@ export function BotsPage({
           environmentId={selected.environmentId}
           botId={botId}
           supportsSlack={!!selected.serverConfig?.environment.capabilities.slackWatch}
+          supportsGmail={!!selected.serverConfig?.environment.capabilities.botGmailAccounts}
         />
       ) : (
         <WorkspacePageContainer>
@@ -123,11 +125,13 @@ export function BotsPage({
 
 function BotLibrary({
   supportsSlack,
+  supportsGmail,
   environmentId,
   botId,
 }: {
   environmentId: EnvironmentId;
   supportsSlack: boolean;
+  supportsGmail: boolean;
   botId: string | undefined;
 }) {
   const gt = useGT();
@@ -228,6 +232,7 @@ function BotLibrary({
               )}
               <div className="flex gap-1 overflow-x-auto pb-1 @3xl/bots:flex-col">
                 {active.map((profile) => {
+                  const addresses = botGmailAddresses(profile.gmail);
                   const watch = watches.data?.find((w) => w.botId === profile.id);
                   const Icon = profile.slack
                     ? RadioIcon
@@ -253,8 +258,11 @@ function BotLibrary({
                       <span className="min-w-0">
                         <span className="block truncate font-medium">{profile.name}</span>
                         {profile.gmail ? (
-                          <span className="block truncate text-xs text-muted-foreground">
-                            {profile.gmail}
+                          <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                            <span className="truncate">{addresses[0]}</span>
+                            {addresses.length > 1 && (
+                              <span className="shrink-0">+{addresses.length - 1}</span>
+                            )}
                           </span>
                         ) : watch?.review?.waiting && watch.status !== "paused" ? (
                           <span className="block truncate text-xs text-muted-foreground">
@@ -333,6 +341,7 @@ function BotLibrary({
         editor !== null && (
           <BotEditor
             environmentId={environmentId}
+            supportsGmail={supportsGmail}
             bot={editor === "new" ? null : editor}
             busy={saving}
             onSave={(input) => void save(input)}
@@ -372,16 +381,15 @@ function BotDetail({
     useProjects().find(
       (p) => p.environmentId === environmentId && p.workspaceRoot === bot.workspaceRoot,
     ) ?? null;
-  const entries = providerInstanceEntriesFor(providers, settings, project?.id ?? null);
+  const gmailInstance = typeof bot.gmail === "object" ? bot.gmail.instanceId : undefined;
+  const entries = providerInstanceEntriesFor(providers, settings, project?.id ?? null).filter(
+    (entry) =>
+      !bot.gmail ||
+      (entry.driverKind === "codex" && (!gmailInstance || entry.instanceId === gmailInstance)),
+  );
   const [selection, setSelection] = useState<ModelSelection | null>(null);
   const model =
-    bot.slack?.modelSelection ??
-    selection ??
-    scheduledTaskDefaultModel(
-      settings,
-      project,
-      bot.gmail ? entries.filter((e) => e.driverKind === "codex") : entries,
-    );
+    bot.slack?.modelSelection ?? selection ?? scheduledTaskDefaultModel(settings, project, entries);
   const [request, setRequest] = useState("");
   const [busy, setBusy] = useState(false);
   const disabled = !allowed || busy || !model;
@@ -434,7 +442,7 @@ function BotDetail({
             {bot.gmail && (
               <div className="flex items-center gap-1.5 text-sm text-muted-foreground">
                 <MailIcon className="size-3.5 shrink-0" />
-                <span className="wrap-anywhere">{bot.gmail}</span>
+                <span className="wrap-anywhere">{botGmailAddresses(bot.gmail).join(" · ")}</span>
               </div>
             )}
           </div>

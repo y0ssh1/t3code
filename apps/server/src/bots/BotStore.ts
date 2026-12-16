@@ -3,6 +3,7 @@ import {
   BotProfile,
   CommandId,
   ProjectId,
+  type ProviderInstanceId,
   SlackAlert,
   ThreadId,
   canonicalJsonDigest,
@@ -114,7 +115,7 @@ export const makeReader = Effect.fn("BotStore.makeReader")(function* () {
       new Set(data.threads.map((thread) => thread.threadId)).size !== data.threads.length ||
       data.profiles.some(
         (bot) =>
-          (bot.gmailLinkId && !bot.gmail) ||
+          (bot.gmailLinkId && typeof bot.gmail !== "string") ||
           !!bot.slack !== !!bot.slackState ||
           (bot.slack && (bot.gmail || bot.githubProject)) ||
           (bot.workspaceRoot && !path.isAbsolute(bot.workspaceRoot)),
@@ -128,6 +129,7 @@ export const makeReader = Effect.fn("BotStore.makeReader")(function* () {
   const binding = Effect.fn("BotStore.binding")(function* (
     threadId: ThreadId,
     projectId: ProjectId,
+    instanceId?: ProviderInstanceId,
   ) {
     const registry = yield* read();
     const thread = registry.threads.find((row) => row.threadId === threadId);
@@ -136,6 +138,10 @@ export const makeReader = Effect.fn("BotStore.makeReader")(function* () {
       !thread ||
       !profile ||
       thread.projectId !== projectId ||
+      (instanceId &&
+        typeof profile.gmail === "object" &&
+        profile.gmail.instanceId &&
+        profile.gmail.instanceId !== instanceId) ||
       thread.revision !== scopeRevision(profile)
     ) {
       return yield* new BotError({ reason: "scope" });
@@ -175,9 +181,11 @@ export function botContext({ profile, thread }: { profile: Profile; thread: Bind
     `This conversation is dedicated to ${JSON.stringify(profile.name)}. Keep its work separate from other bots and threads.`,
     profile.purpose ? `Purpose: ${profile.purpose}` : undefined,
     profile.memory ? `Notes saved by the user for this bot only: ${profile.memory}` : undefined,
-    profile.gmail
-      ? `For Gmail, use only the existing connection whose profile_email is ${JSON.stringify(profile.gmail)}${profile.gmailLinkId ? ` and link_id is ${JSON.stringify(profile.gmailLinkId)}` : ""}. Verify the account before reading. If missing, ambiguous or mismatched, stop and ask. Never search other mailboxes or fall back to a default.`
-      : "No Gmail account is assigned. Do not access mail.",
+    typeof profile.gmail === "object"
+      ? `Use only these Gmail profile_email addresses: ${JSON.stringify(profile.gmail.accounts)}. Before reading, match each requested address to one connected account and pass its link_id on every call. If an address is missing or ambiguous, stop and ask. Never search another mailbox or fall back to the default. Keep findings grouped by address and avoid counting the same message twice.`
+      : profile.gmail
+        ? `For Gmail, use only the existing connection whose profile_email is ${JSON.stringify(profile.gmail)}${profile.gmailLinkId ? ` and link_id is ${JSON.stringify(profile.gmailLinkId)}` : ""}. Verify the account before reading. If missing, ambiguous or mismatched, stop and ask. Never search other mailboxes or fall back to a default.`
+        : "No Gmail account is assigned. Do not access mail.",
     profile.githubProject
       ? `GitHub Project: ${profile.githubProject}. Treat Target as a review date, not proof of a contractual deadline. A candidate is not an assignee.`
       : undefined,

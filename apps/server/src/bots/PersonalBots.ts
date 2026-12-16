@@ -1,5 +1,7 @@
 import {
   BotError,
+  type BotGmailInput,
+  type BotGmailOptions,
   type BotChange,
   type BotList,
   type BotListInput,
@@ -31,6 +33,8 @@ import * as ThreadIssueService from "../orchestration-v2/ThreadIssueService.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as GitHubProjects from "./GitHubProjects.ts";
 import * as BotStore from "./BotStore.ts";
 
@@ -38,6 +42,9 @@ export class PersonalBots extends Context.Service<
   PersonalBots,
   {
     readonly slack: Effect.Success<ReturnType<typeof SlackMonitor.make>>["subscribe"];
+    readonly gmailAccounts: (
+      input: typeof BotGmailInput.Type,
+    ) => Effect.Effect<BotGmailOptions, BotError>;
     readonly list: (
       input: typeof BotListInput.Type,
     ) => Effect.Effect<typeof BotList.Type, BotError>;
@@ -119,6 +126,32 @@ const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
   const write = store.write;
   const uuid = random.uuidV4().pipe(Effect.orDie);
+  const registry = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
+  const gate = yield* ProviderInstallationGate.ProviderInstallationGate;
+
+  const gmailAccounts = Effect.fn("PersonalBots.gmailAccounts")(function* (
+    input: typeof BotGmailInput.Type,
+  ) {
+    const instances = (yield* registry.listInstances)
+      .filter((instance) => instance.enabled && instance.gmailAccounts)
+      .map(({ instanceId, displayName }) => ({
+        instanceId,
+        displayName: displayName ?? instanceId,
+      }));
+    const instanceId =
+      input.instanceId ?? (instances.length === 1 ? instances[0]?.instanceId : undefined);
+    if (!instanceId) return { instances, accounts: [] };
+    const accounts = yield* gate.execute(
+      instanceId,
+      Effect.gen(function* () {
+        const instance = yield* registry.getInstance(instanceId);
+        if (!instance?.enabled || !instance.gmailAccounts)
+          return yield* new BotError({ reason: "gmail" });
+        return yield* instance.gmailAccounts;
+      }),
+    );
+    return { instances, instanceId, accounts };
+  });
 
   const list = Effect.fn("PersonalBots.list")(function* ({ threadId }: typeof BotListInput.Type) {
     const data = yield* store.read();
@@ -263,6 +296,12 @@ const make = Effect.gen(function* () {
         return yield* new BotError({ reason: "scope" });
       return yield* saveChange(input, yield* checks.verify(input.slack));
     }
+    if (input.type === "create" && typeof input.gmail === "object" && input.gmail.instanceId) {
+      const { accounts } = yield* gmailAccounts({ instanceId: input.gmail.instanceId });
+      const available = new Set(accounts.map(({ email }) => email.toLowerCase()));
+      if (input.gmail.accounts.some((address) => !available.has(address.toLowerCase())))
+        return yield* new BotError({ reason: "gmail" });
+    }
     return yield* saveChange(input);
   });
 
@@ -300,6 +339,12 @@ const make = Effect.gen(function* () {
     if (
       profile.slack &&
       input.modelSelection.instanceId !== profile.slack.modelSelection.instanceId
+    )
+      return yield* new BotError({ reason: "scope" });
+    if (
+      typeof profile.gmail === "object" &&
+      profile.gmail.instanceId &&
+      input.modelSelection.instanceId !== profile.gmail.instanceId
     )
       return yield* new BotError({ reason: "scope" });
     const issue = item?.issue;
@@ -496,7 +541,15 @@ const make = Effect.gen(function* () {
     return needsReview(item, task, now) ? reviewDetails(item) : null;
   });
 
-  return PersonalBots.of({ list, change, project, open, checkSchedule, slack: monitor.subscribe });
+  return PersonalBots.of({
+    list,
+    change,
+    project,
+    open,
+    checkSchedule,
+    gmailAccounts,
+    slack: monitor.subscribe,
+  });
 });
 
 export const layer = Layer.effect(PersonalBots, make);

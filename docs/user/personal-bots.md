@@ -4,11 +4,12 @@ Open **Bots** from the sidebar or use **Open bots** in the command palette. Sele
 
 ## Keep requests separate
 
-- For email, enter one Gmail address already connected to Codex. Use a separate bot for each account or role. **Check mail** asks for new information and suggested follow-ups. You can also type a specific request.
+- For email, choose **Gmail accounts** and select the mailboxes you want to review together. If you use multiple local Codex connections, choose one first. The picker reads connected account names and addresses without opening mail or starting a model turn. You can also choose **Enter manually** and paste comma-separated addresses.
+- **Check mail** asks for new information and suggested follow-ups grouped by mailbox. Keep unrelated work in separate bots.
 - Under **Purpose and memory**, save only the terms, preferences and criteria that apply to every request for this bot. T3 includes the current notes with each turn. It does not copy mail or replies into these notes. Keep secrets out of them.
-- Choose a separate folder or reuse a project's workspace. The folder, account and GitHub Project stay fixed. To use another source, create a new bot.
+- Choose a separate folder or reuse a project's workspace. The folder, accounts and GitHub Project stay fixed. To use another source, create a new bot.
 
-The selected account is an instruction to the model. It retains access to its connected tools, other accounts and any shared provider memory. A shared workspace also shares files. Check the source shown above the composer before acting. Use separate provider credentials if access must be enforced.
+The selected addresses guide the model. It retains access to its connected tools, other accounts and any shared provider memory. A shared workspace also shares files. Check the sources shown above the composer before acting. Use separate provider credentials if access must be enforced.
 
 Bot settings and thread references are saved on the selected server. Other clients with permission to operate its threads can read them. The model receives the selected purpose, notes and source identifiers when you run a request.
 

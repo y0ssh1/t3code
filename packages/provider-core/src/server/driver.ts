@@ -1,6 +1,7 @@
 // Context tags are runtime singletons; drivers need multiple instances.
 import type {
   BotError,
+  BotGmailOptions,
   ModelSelection,
   ProviderConsumeResetCreditOutcome,
   AcpRegistryListSessionsResult,
@@ -77,6 +78,7 @@ export interface ProviderInstance {
   ) => Effect.Effect<ProviderConsumeResetCreditOutcome, ProviderDriverError>;
   readonly orchestrationAdapter: ProviderAdapter.ProviderAdapter["Service"];
   readonly textGeneration: ProviderTextGeneration;
+  readonly gmailAccounts?: Effect.Effect<BotGmailOptions["accounts"], BotError>;
   readonly slack?: {
     readonly connect: Effect.Effect<
       {
