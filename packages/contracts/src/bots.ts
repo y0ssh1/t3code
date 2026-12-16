@@ -1,5 +1,12 @@
 import * as Schema from "effect/Schema";
-import { CommandId, ProjectId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import {
+  CommandId,
+  IsoDateTime,
+  PositiveInt,
+  ProjectId,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "./baseSchemas.ts";
 import { ModelSelection } from "./modelSelection.ts";
 
 export const isBotThread = (id: ThreadId) => id.startsWith("personal-bot-");
@@ -18,6 +25,13 @@ export const BotSources = Schema.Struct({
     TrimmedNonEmptyString.check(
       Schema.isMaxLength(254),
       Schema.isPattern(/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/),
+    ),
+  ),
+  githubProject: Schema.optionalKey(
+    TrimmedNonEmptyString.check(
+      Schema.isPattern(
+        /^https:\/\/github\.com\/(?:orgs|users)\/[a-zA-Z0-9-]{1,100}\/projects\/[1-9]\d{0,8}$/,
+      ),
     ),
   ),
 });
@@ -39,6 +53,7 @@ export const BotList = Schema.Struct({
       botId: BotId,
       threadId: ThreadId,
       projectId: ProjectId,
+      issueUrl: Schema.optionalKey(TrimmedNonEmptyString),
     }),
   ),
 });
@@ -54,10 +69,39 @@ export const BotChange = Schema.Union([
 ]);
 
 export const BotProjectInput = Schema.Struct({ botId: BotId });
+export const BotIssue = Schema.Struct({
+  repository: TrimmedNonEmptyString.check(Schema.isPattern(/^[a-zA-Z0-9-]+\/[a-zA-Z0-9_.-]+$/)),
+  number: PositiveInt,
+  closed: Schema.Boolean,
+  parent: Schema.NullOr(PositiveInt),
+});
+export type BotIssue = typeof BotIssue.Type;
+
+export const BotProjectItem = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  title: Schema.String,
+  updatedAt: IsoDateTime,
+  start: Schema.NullOr(Schema.String),
+  target: Schema.NullOr(Schema.String),
+  status: Schema.NullOr(Schema.String),
+  candidate: Schema.NullOr(Schema.String),
+  issue: Schema.NullOr(BotIssue),
+});
+export type BotProjectItem = typeof BotProjectItem.Type;
+export const BotProject = Schema.Struct({
+  title: Schema.String,
+  items: Schema.Array(BotProjectItem),
+  truncated: Schema.Boolean,
+});
+export type BotProject = typeof BotProject.Type;
+
+export const botIssueUrl = (issue: Pick<BotIssue, "repository" | "number">) =>
+  `https://github.com/${issue.repository}/issues/${issue.number}`;
 
 export const BotOpenInput = Schema.Struct({
   commandId: CommandId,
   botId: BotId,
+  itemId: Schema.optionalKey(TrimmedNonEmptyString),
   modelSelection: ModelSelection,
   request: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(5000))),
 });
@@ -67,7 +111,16 @@ export const BotThread = Schema.Struct({
 });
 
 export class BotError extends Schema.TaggedError<BotError>()("BotError", {
-  reason: Schema.Literals(["configuration", "missing", "project", "thread", "busy", "scope"]),
+  reason: Schema.Literals([
+    "configuration",
+    "missing",
+    "access",
+    "project",
+    "thread",
+    "closed",
+    "busy",
+    "scope",
+  ]),
 }) {
   // Keep local diagnostics off the wire. A schema failure can contain the entire settings file.
   static wrap(reason: BotError["reason"]) {
@@ -83,10 +136,14 @@ export class BotError extends Schema.TaggedError<BotError>()("BotError", {
         return "Could not read or save the local bot settings. Check personal-bots.json.";
       case "missing":
         return "This bot or project item is no longer available. Refresh the list.";
+      case "access":
+        return "Could not read GitHub Projects. Check gh auth status and read:project access on this server.";
       case "project":
         return "Could not open the bot's project. Check the folder on this server.";
       case "thread":
         return "Could not start the bot thread. Check the selected provider and project.";
+      case "closed":
+        return "Only open issues can start reviews.";
       case "busy":
         return "A review is already running. Open its thread to see progress.";
       case "scope":

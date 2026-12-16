@@ -3595,6 +3595,7 @@ const layerWsRpc = (
         const handlers = RemainingWsRpcGroup.of({
           [WS_METHODS.botsList]: (input) => bots.list(input),
           [WS_METHODS.botsChange]: (input) => bots.change(input),
+          [WS_METHODS.botsProject]: (input) => bots.project(input),
           [WS_METHODS.botsOpen]: (input) => bots.open(input),
           [WS_METHODS.issuesList]: (input) => issues.list(input),
           [WS_METHODS.issuesSummaries]: (input) => issues.summaries(input),

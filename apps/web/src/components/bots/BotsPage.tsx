@@ -9,6 +9,7 @@ import {
   type BotChange,
   type BotList,
   type BotProfile,
+  type BotProjectItem,
   type EnvironmentId,
   type ModelSelection,
   type ThreadId,
@@ -19,6 +20,7 @@ import { T, useGT } from "gt-react";
 import {
   ArrowUpRightIcon,
   BotIcon,
+  FolderGit2Icon,
   MailIcon,
   MessageSquareIcon,
   NotebookPenIcon,
@@ -47,6 +49,7 @@ import { SidebarInset } from "../ui/sidebar";
 import { Textarea } from "../ui/textarea";
 import { toastManager } from "../ui/toast";
 import { BotEditor } from "./BotEditor";
+import { BotProjectView } from "./BotProjectView";
 
 export function BotsPage({
   machine,
@@ -195,7 +198,11 @@ function BotLibrary({
               </div>
               <div className="flex gap-1 overflow-x-auto pb-1 @3xl/bots:flex-col">
                 {active.map((profile) => {
-                  const Icon = profile.gmail ? MailIcon : BotIcon;
+                  const Icon = profile.gmail
+                    ? MailIcon
+                    : profile.githubProject
+                      ? FolderGit2Icon
+                      : BotIcon;
                   return (
                     <button
                       type="button"
@@ -320,18 +327,20 @@ function BotDetail({
   const [request, setRequest] = useState("");
   const [busy, setBusy] = useState(false);
   const disabled = !allowed || busy || !model;
-  const openThread = async (review: boolean) => {
+  const openThread = async (review: boolean, item?: BotProjectItem) => {
     if (disabled || !model) return;
     setBusy(true);
-    const prompt =
-      request.trim() ||
-      gt`Check this bot's sources for new information. Report what needs attention and suggest next steps here. Do not send or change anything.`;
+    const prompt = item
+      ? gt`Review this issue and its comments. Report changes, the review date, open questions and proposed next steps here. Do not post or make changes.`
+      : request.trim() ||
+        gt`Check this bot's sources for new information. Report what needs attention and suggest next steps here. Do not send or change anything.`;
     const result = await open({
       environmentId,
       input: {
         commandId: CommandId.make(randomUUID()),
         botId: bot.id,
         modelSelection: model,
+        ...(item ? { itemId: item.id } : {}),
         ...(review ? { request: prompt } : {}),
       },
     });
@@ -351,7 +360,10 @@ function BotDetail({
       params: buildThreadRouteParams(scopeThreadRef(environmentId, result.value.threadId)),
     });
   };
-  const recent = [...threads].reverse().slice(0, 5);
+  const recent = threads
+    .filter((t) => !t.issueUrl)
+    .reverse()
+    .slice(0, 5);
   return (
     <div className="min-w-0 space-y-6">
       <section className="space-y-3">
@@ -433,6 +445,16 @@ function BotDetail({
           </div>
         </div>
       </section>
+      {bot.githubProject && (
+        <BotProjectView
+          environmentId={environmentId}
+          botId={bot.id}
+          url={bot.githubProject}
+          linked={new Set(threads.flatMap((t) => (t.issueUrl ? [t.issueUrl] : [])))}
+          disabled={disabled}
+          onOpen={(item, review) => void openThread(review, item)}
+        />
+      )}
       {recent.length > 0 && (
         <section className="space-y-2">
           <h3 className="text-sm font-medium">

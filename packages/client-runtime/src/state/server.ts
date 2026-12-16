@@ -2569,6 +2569,11 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.botsList,
       staleTimeMs: 0,
     }),
+    botProject: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:personal-bots:project",
+      tag: WS_METHODS.botsProject,
+      staleTimeMs: 30_000,
+    }),
     changeBot: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:personal-bots:change",
       tag: WS_METHODS.botsChange,
