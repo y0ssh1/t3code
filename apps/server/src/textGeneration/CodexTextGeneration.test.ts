@@ -32,6 +32,8 @@ const layerCodexTextGenerationTest = ServerConfig.ServerConfig.layerTest(process
 interface FakeCodexInput {
   output: string;
   lifecyclePort?: number;
+  hasGlobalInstructions?: boolean;
+  execEvent?: string;
   requireArg?: string;
   forbidArg?: string;
   mcpServers?: ReadonlyArray<{ name: string; enabled: boolean }> | number;
@@ -53,6 +55,7 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
     requireDaybreakOff: input.requireDaybreakOff ?? false,
     cliProbeVersion: input.cliProbeVersion === undefined ? "0.174.0" : input.cliProbeVersion,
     output: input.output,
+    execEvent: input.execEvent,
   });
   return Effect.gen(function* () {
     const path = yield* Path.Path;
@@ -135,6 +138,7 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
         "if (check.forbidArg !== null && originalArgs.includes(` ${check.forbidArg} `)) {",
         '  fail("forbidden arg: " + check.forbidArg, 9);',
         "}",
+        "if(check.execEvent)console.log(check.execEvent);",
         "if (args.includes('--json') && args.includes('slack_review')) {",
         "  const file = args.find((arg) => arg.startsWith('model_instructions_file='));",
         "  if (!file || !NodeFS.readFileSync(JSON.parse(file.slice(file.indexOf('=') + 1)), 'utf8').includes('Slack')) fail('missing review instructions', 17);",
@@ -171,7 +175,10 @@ function withFakeCodexEnv<A, E, R>(
     const fs = yield* FileSystem.FileSystem;
     const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3code-codex-text-" });
     const codexPath = yield* makeFakeCodexBinary(tempDir, input);
+    if (input.hasGlobalInstructions)
+      yield* fs.writeFileString(`${tempDir}/AGENTS.md`, "Personal instructions");
     const config = decodeCodexSettings({
+      homePath: tempDir,
       binaryPath: codexPath,
       launchArgs: input.launchArgs,
     });
@@ -219,6 +226,45 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
           });
           expect(alerts).toEqual([]);
           expect(usage).toEqual([550]);
+        }),
+    ),
+  );
+  it.effect("isolates Slack team replies from personal configuration and connected tools", () =>
+    withFakeCodexEnv(
+      {
+        output: JSON.stringify({ text: "A team reply." }),
+        cliVersion: "0.178.0",
+        requireArg:
+          "skills.include_instructions=false -c include_environment_context=false -c include_permissions_instructions=false -c features.view_image=false",
+        forbidArg: "features.apps=true",
+        launchArgs: "-c features.apps=true",
+        execEvent: JSON.stringify({ type: "item.completed", item: { type: "agent_message" } }),
+      },
+      (generator) =>
+        Effect.gen(function* () {
+          const text = yield* generator.replySlack({
+            modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+            prompt: "A team question.",
+          });
+          expect(text).toBe("A team reply.");
+        }),
+    ),
+  );
+  it.effect.each([
+    { hasGlobalInstructions: true },
+    { execEvent: JSON.stringify({ type: "item.completed", item: { type: "mcp_tool_call" } }) },
+  ])("withholds Slack output with personal instructions or tool use (%j)", (settings) =>
+    withFakeCodexEnv(
+      { ...settings, output: JSON.stringify({ text: "Do not send this" }) },
+      (generator) =>
+        Effect.gen(function* () {
+          const error = yield* generator
+            .replySlack({
+              modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+              prompt: "A team question.",
+            })
+            .pipe(Effect.flip);
+          expect(error.reason).toBe("analysis");
         }),
     ),
   );

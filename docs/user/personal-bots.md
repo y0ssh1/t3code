@@ -48,6 +48,34 @@ To change a connection's permissions, prepare a fresh link with the permissions 
 
 To disconnect, remove the environment in the viewing app or revoke the client on the host.
 
+## Invite a bot to Slack
+
+On desktop or web, open **Bots**, select the server that will stay awake, select a bot and choose **Add to Slack**. You need permission to operate tasks and manage providers on this server. Each bot gets a separate Slack app with its own name, tokens and conversation history. Use the same server from your other devices to manage that app.
+
+### Connect a workspace once
+
+1. Choose **Create setup app**. In Slack, select your workspace and create **T3 Personal Setup** with the prefilled settings.
+2. Open **OAuth & Permissions**, install the setup app to the workspace and choose **Allow**. If your workspace requires an administrator, wait for approval.
+3. Copy the **User OAuth Token** into the password field in Personal and select **Connect workspace**. Keep the token out of chat and bot instructions.
+
+This setup app can manage and install apps. It has no chat permissions. Personal stores the token in the selected server’s local secret store. **Forget setup access** removes that token without stopping existing bots. Reconnect with the setup app’s token to install another bot. Slack must allow [managed installation](https://docs.slack.dev/app-management/add-to-slack/getting-started/) in the workspace.
+
+### Set up each bot
+
+Choose the workspace and app name. Give the bot directions that everyone in the channel can see, and select a local Codex model. Choose **Create and install**. If Slack requires approval, select **Request approval** and then **Retry installation** after approval. This reuses the same app.
+
+Invite the new app to a channel and mention it. By default anyone can follow up in that thread. Slack grants access to messages in public and private channels the app joins. Only mentions and follow-ups in active threads go to the model. To require a mention every time and omit the channel history permissions, clear the checkbox before installation.
+
+Replies post automatically in the original Slack thread. The server uses Slack Socket Mode and runs the model only for incoming requests. Leave the server awake. Messages sent while it is offline may be missed. **Watch Slack** is a separate, read-only feature with its own review limits.
+
+### Keep personal work separate
+
+Team replies use the instructions you entered for Slack and recent messages from that app’s thread. Personal bot notes, Gmail, project files and connected tools stay out of the reply. Choose an existing local Codex account with a current CLI. Global `AGENTS.md` or `AGENTS.override.md` files in its Codex home block team replies because the CLI can include their contents.
+
+Open **Slack app → Recent Slack threads → Review privately** to take a conversation into T3. This copies recent messages into an ordinary T3 thread for that bot, visible to clients with access to the server’s threads. Opening the same conversation again reuses the active thread. Private work never posts back automatically.
+
+**Pause** stops replies until you choose **Resume**. Archiving also stops the app. **Disconnect** removes the bot’s credentials and recent Slack history from this server. Existing T3 threads and Slack messages remain. To revoke access in Slack, open **App settings** and uninstall the app there.
+
 ## Watch Slack for requests
 
 On desktop or web, choose **Bots → Watch Slack**. Use a local Codex installation with Slack already connected. Under **Watch for**, choose mentions, direct messages or **Channels**.

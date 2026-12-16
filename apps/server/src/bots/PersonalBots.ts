@@ -27,6 +27,8 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as SlackMonitor from "./SlackMonitor.ts";
+import * as SlackApps from "./SlackApps.ts";
+import type { Conversation } from "./SlackAppStore.ts";
 import * as SlackChecks from "./SlackChecks.ts";
 import * as ServerConfig from "../config.ts";
 import * as ThreadIssueService from "../orchestration-v2/ThreadIssueService.ts";
@@ -41,6 +43,10 @@ import * as BotStore from "./BotStore.ts";
 export class PersonalBots extends Context.Service<
   PersonalBots,
   {
+    readonly slackApps: Pick<
+      Effect.Success<ReturnType<typeof SlackApps.make>>,
+      "status" | "change"
+    >;
     readonly slack: Effect.Success<ReturnType<typeof SlackMonitor.make>>["subscribe"];
     readonly slackChannels: SlackChecks.SlackChecks["Service"]["channels"];
     readonly gmailAccounts: (
@@ -111,11 +117,22 @@ export function projectReviewDetails(
   ].join("\n");
 }
 
+function sharedMessages({ messages }: Conversation, bot: string) {
+  const quote = (author: string, text: string) =>
+    `> ${author}  \n> ${text.replaceAll("\n", "\n> ")}`;
+  return messages
+    .flatMap(({ user, text, reply }) =>
+      reply ? [quote(user, text), quote(bot, reply)] : [quote(user, text)],
+    )
+    .join("\n\n");
+}
 const make = Effect.gen(function* () {
   const store = yield* BotStore.BotRegistry;
   const checks = yield* SlackChecks.SlackChecks;
   const monitor = yield* SlackMonitor.make();
+  const slackApps = yield* SlackApps.make();
   yield* monitor.start;
+  yield* slackApps.start;
   const github = yield* GitHubProjects.GitHubProjects;
   const threads = yield* ThreadManagementService.ThreadManagementService;
   const launcher = yield* ThreadLaunchService.ThreadLaunchService;
@@ -168,7 +185,7 @@ const make = Effect.gen(function* () {
     for (let i = data.threads.length - 1; i >= 0; i--) {
       const thread = data.threads[i]!;
       if (threadId && thread.threadId !== threadId) continue;
-      const { revision, commandId: _command, ...binding } = thread;
+      const { revision, commandId: _command, slackAppTopic: _slackAppTopic, ...binding } = thread;
       if (revision !== revisions.get(binding.botId)) continue;
       if (binding.issueUrl || binding.slackTopic) {
         const key = `${binding.botId}:${binding.issueUrl ?? binding.slackTopic}`;
@@ -270,6 +287,7 @@ const make = Effect.gen(function* () {
       }
       const profiles = data.profiles.map((bot) => (bot.id === current.id ? updated : bot));
       yield* store.save({ ...data, profiles });
+      if (input.type === "archive") yield* slackApps.configure(updated);
       yield* monitor.configure(updated, input.type === "resolveSlack" ? "publish" : "start");
       return { botId: input.botId };
     }
@@ -338,11 +356,17 @@ const make = Effect.gen(function* () {
     const { profile, data } = yield* find(input.botId);
     if (BotStore.scopeRevision(profile) !== revision)
       return yield* new BotError({ reason: "scope" });
+    const shared = input.slackAppTopic
+      ? yield* slackApps
+          .conversation(input.botId, input.slackAppTopic)
+          .pipe(Effect.mapError(BotError.wrap("missing")))
+      : undefined;
+    const timestamp = shared?.messages.at(-1)?.ts;
     const alert = input.slackTopic
       ? profile.slackState?.alerts.find((a) => a.topic === input.slackTopic)
       : undefined;
     if (
-      (profile.slack || input.slackTopic || input.slackTimestamp) &&
+      ((profile.slack && !shared) || input.slackTopic || input.slackTimestamp) &&
       (!alert || alert.timestamp !== input.slackTimestamp || input.itemId)
     )
       return yield* new BotError({ reason: "missing" });
@@ -364,9 +388,11 @@ const make = Effect.gen(function* () {
         thread.revision === revision &&
         thread.botId === profile.id &&
         thread.issueUrl === issueUrl &&
+        thread.slackAppTopic === input.slackAppTopic &&
         thread.slackTopic === input.slackTopic &&
         (issueUrl !== undefined ||
           input.slackTopic !== undefined ||
+          input.slackAppTopic !== undefined ||
           thread.commandId === input.commandId),
     );
     const root = profile.workspaceRoot ?? path.join(baseDir, "bot-workspaces", profile.id);
@@ -390,7 +416,11 @@ const make = Effect.gen(function* () {
       : null;
     if (shell && shell.projectId !== workspace.id) return yield* new BotError({ reason: "scope" });
     const reusable = shell && shell.deletedAt === null && shell.archivedAt === null;
-    if (alert && reusable && existing?.slackTimestamp === alert.timestamp)
+    if (
+      (alert || timestamp) &&
+      reusable &&
+      existing?.slackTimestamp === (alert?.timestamp ?? timestamp)
+    )
       return { threadId: shell.id, projectId: shell.projectId };
     if (!alert && input.request && reusable && shell.activeRunId !== null) {
       if (existing?.commandId === input.commandId)
@@ -407,6 +437,7 @@ const make = Effect.gen(function* () {
         projectId,
         threadId,
         ...(issueUrl ? { issueUrl } : {}),
+        ...(shared ? { slackAppTopic: shared.topic } : {}),
         ...(alert ? { slackTopic: alert.topic } : {}),
       };
       // Publish the scope before any client can send a message to the newly visible thread.
@@ -416,13 +447,15 @@ const make = Effect.gen(function* () {
           commandId: CommandId.make(`bot-open:${threadId}`),
           threadId,
           projectId,
-          title: (alert
-            ? alert.title
-            : issue && item
-              ? `${profile.name} · #${issue.number} ${item.title}`
-              : profile.name
+          title: (shared
+            ? `${profile.name} · ${shared.title}`
+            : alert
+              ? alert.title
+              : issue && item
+                ? `${profile.name} · #${issue.number} ${item.title}`
+                : profile.name
           ).slice(0, 200),
-          titleRenamed: !!issue || !!alert,
+          titleRenamed: !!issue || !!alert || !!shared,
           modelSelection: input.modelSelection,
           runtimeMode: "approval-required",
           interactionMode: "default",
@@ -454,30 +487,37 @@ const make = Effect.gen(function* () {
         .pipe(Effect.mapError(BotError.wrap("thread")));
     }
     if (input.request) {
-      const requestId = alert ? `slack:${alert.timestamp}` : input.commandId;
+      const requestId = timestamp
+        ? `team:${timestamp}`
+        : alert
+          ? `slack:${alert.timestamp}`
+          : input.commandId;
       yield* threads
         .sendToThread({
           commandId: CommandId.make(`bot-review:${threadId}:${requestId}`),
           messageId: MessageId.make(`bot-message:${threadId}:${requestId}`),
           threadId,
           projectId,
-          text: alert
-            ? `${alert.url}\n${input.request}`
-            : item
-              ? `${reviewDetails(item)}\n${input.request}`
-              : input.request,
+          text: shared
+            ? `${input.request}\n\n${sharedMessages(shared, profile.name)}`
+            : alert
+              ? `${alert.url}\n${input.request}`
+              : item
+                ? `${reviewDetails(item)}\n${input.request}`
+                : input.request,
           attachments: [],
           mode: "queue",
           createdBy: "user",
           creationSource: "web",
         })
         .pipe(Effect.mapError(BotError.wrap("thread")));
-      if (alert) {
+      const reviewed = timestamp ?? alert?.timestamp;
+      if (reviewed) {
         const saved = yield* store.read();
         yield* store.save({
           ...saved,
           threads: saved.threads.map((t) =>
-            t.threadId === threadId ? { ...t, slackTimestamp: alert.timestamp } : t,
+            t.threadId === threadId ? { ...t, slackTimestamp: reviewed } : t,
           ),
         });
       }
@@ -487,6 +527,11 @@ const make = Effect.gen(function* () {
 
   const open = Effect.fn("PersonalBots.open")(function* (input: typeof BotOpenInput.Type) {
     const { profile, data } = yield* find(input.botId);
+    if (input.slackAppTopic) {
+      if (input.itemId || input.slackTopic || input.slackTimestamp || !input.request)
+        return yield* new BotError({ reason: "scope" });
+      return yield* prepare(input, undefined, BotStore.scopeRevision(profile));
+    }
     let item: BotProjectItem | undefined;
     if (profile.slack && input.request) {
       const existing = data.threads.findLast(
@@ -561,6 +606,7 @@ const make = Effect.gen(function* () {
     open,
     checkSchedule,
     gmailAccounts,
+    slackApps,
     slack: monitor.subscribe,
     slackChannels: checks.channels,
   });

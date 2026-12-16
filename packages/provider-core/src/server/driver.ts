@@ -92,6 +92,11 @@ export interface ProviderInstance {
       BotError,
       Scope.Scope
     >;
+    readonly canReply: Effect.Effect<boolean>;
+    readonly reply: (input: {
+      readonly modelSelection: ModelSelection;
+      readonly prompt: string;
+    }) => Effect.Effect<string, BotError>;
     readonly assess: (input: {
       readonly modelSelection: ModelSelection;
       readonly prompt: string;

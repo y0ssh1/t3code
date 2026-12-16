@@ -561,7 +561,12 @@ export const CodexDriver: ProviderDriver<
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
         Effect.provideService(FileSystem.FileSystem, fileSystem),
       ),
-      slack: { connect: slack.connect, assess: textGeneration.assessSlack },
+      slack: {
+        connect: slack.connect,
+        assess: textGeneration.assessSlack,
+        canReply: textGeneration.canReplyInSlack,
+        reply: textGeneration.replySlack,
+      },
       beforeUpdate: slack.invalidate,
       investigatesCheckout: true,
     } satisfies ProviderInstance;

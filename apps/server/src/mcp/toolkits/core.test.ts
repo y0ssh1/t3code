@@ -281,6 +281,10 @@ it.effect(
               { id: "C00000001", name: "updates", isPrivate: false },
             ],
           }),
+        slackApps: {
+          status: () => Stream.empty,
+          change: () => Effect.die("unexpected Slack app change"),
+        },
         slack: () => Stream.empty,
         project: () => Effect.die("unexpected project lookup"),
         open: () => Effect.die("unexpected thread launch"),
