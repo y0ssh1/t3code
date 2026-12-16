@@ -224,17 +224,24 @@ function registerMacLauncherBundle(appBundlePath) {
 }
 
 // Bundle-internal paths are macOS paths whatever host builds them.
-function resolveMacLauncherIconPaths(runtimeDir, development = isDevelopment) {
+function resolveMacLauncherIconPaths(runtimeDir) {
+  if (personalHome) {
+    return {
+      sourceIconPath: NodePath.join(repoRoot, "assets", "personal", "lulu-macos-1024.png"),
+      generatedIconPath: NodePath.posix.join(runtimeDir, "icon-personal.icns"),
+    };
+  }
   return {
-    sourceIconPath: development ? developmentMacIconPngPath : productionMacIconPngPath,
+    sourceIconPath: isDevelopment ? developmentMacIconPngPath : productionMacIconPngPath,
     generatedIconPath: NodePath.posix.join(
       runtimeDir,
-      development ? "icon-dev.icns" : "icon-prod.icns",
+      isDevelopment ? "icon-dev.icns" : "icon-prod.icns",
     ),
   };
 }
 
-function ensureMacIconIcns(runtimeDir) {
+/** @public Local packaging uses the same iconset without launching Electron. */
+export function ensureMacIconIcns(runtimeDir) {
   const { sourceIconPath, generatedIconPath } = resolveMacLauncherIconPaths(runtimeDir);
   NodeFS.mkdirSync(runtimeDir, { recursive: true });
 

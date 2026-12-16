@@ -115,6 +115,7 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
         Effect.provideService(DesktopEnvironment.DesktopEnvironment, {
           platform: "linux",
           isDevelopment: false,
+          isPersonal: false,
           isPackaged: true,
           stateDir: "/isolated/userdata",
           configuredBackendPort: Option.some(3773),
