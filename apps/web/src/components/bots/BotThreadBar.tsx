@@ -27,7 +27,7 @@ export function BotThreadBar({
   const binding = data?.threads.find((t) => t.threadId === threadId);
   const bot = data?.profiles.find((b) => b.id === binding?.botId);
   const tasks = useEnvironmentQuery(
-    allowed && bot && !bot.archived
+    allowed && bot && !bot.slack && !bot.archived
       ? serverEnvironment.scheduledTasksLive({ environmentId, input: {} })
       : null,
   );
@@ -52,7 +52,7 @@ export function BotThreadBar({
       <div className="ml-auto shrink-0">
         {bot.archived ? (
           <T>Bot archived</T>
-        ) : task ? (
+        ) : bot.slack ? null : task ? (
           <Link
             to="/settings/scheduled-tasks"
             search={{ environmentId, taskId: task.id }}

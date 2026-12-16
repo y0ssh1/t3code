@@ -35,6 +35,24 @@ To change a connection's permissions, prepare a fresh link with the permissions 
 
 To disconnect, remove the environment in the viewing app or revoke the client on the host.
 
+## Watch Slack for requests
+
+On desktop or web, choose **Bots → Watch Slack**. Use a local Codex installation with Slack already connected. Choose mentions of you in channels, one-to-one direct messages, or a single channel by link or ID. A channel watch can find relevant messages even if nobody mentions you. Describe what matters and what to ignore, choose the model and automatic review limit, then select **Start watching**. Set up another bot for a different role.
+
+While the server is awake, the bot searches Slack about once a minute. Searches use your Slack connection without running a model. The bot skips your own messages, bot posts, requests you already answered and simple acknowledgements. For pending mentions it checks one conversation per pass for replies that do not mention you again.
+
+### Control model usage
+
+- **Automatic AI reviews** sets a limit per bot of 6, 12 (default) or 24 attempts in a rolling 24 hours. At most four automatic reviews run in any hour. Failed attempts count. Pausing, changing limits and restarting leave the count intact.
+- DMs, mentions, replies to open mentions and messages with common urgency cues take priority. Priority reviews wait at least five minutes after the last review. Other messages are grouped for about 15 minutes. Each batch covers up to 16 conversations from the same bot.
+- Choose **Manual only** to collect messages without running the model in the background. Expand **Waiting for review** to open the next batch’s Slack links directly. **Review now with AI** runs one batch outside the automatic limit. Even a manual review skips the model if nothing needs review.
+- The bot keeps references to waiting posts on your server. It checks the original conversation again before reviewing a deferred post, so you can answer it yourself. The model receives excerpts, related replies, your bot’s purpose and notes, and any previous suggestion. The token count sums input (including cached input) and output reported by Codex for this bot’s automatic and manual reviews over the past 24 hours. Separate investigations have their own usage.
+- Once the limit is reached, candidates wait for capacity. At 96 waiting conversations, new searches stop until a batch clears space. The bot then catches up from the last search. Search indexing, sleep, provider limits and retries can delay checks. **Pause** and archiving stop checks. Resuming clears unreviewed candidates and starts from new messages. Existing suggestions and threads remain.
+
+**Needs attention** lists suggested actions with links to the source. The server keeps up to 40 suggestions per bot, prioritizing pending ones, along with message identifiers for deduplication. A badge shows pending requests. Background desktop alerts depend on your notification settings and system permissions.
+
+**Investigate in a thread** starts an ordinary T3 conversation with the Slack link. A new suggestion for the same Slack thread updates the existing entry and can be investigated in the same T3 conversation. **Mark handled** stops following an unmentioned exchange. You can reopen an entry. These actions do not post to Slack or mark messages read there.
+
 ## Review a GitHub Project
 
 Paste a GitHub organization or user project URL. The server needs a signed-in GitHub CLI with access to the project and its repositories. For a classic token, check the `read:project` scope.
@@ -45,7 +63,7 @@ Choose **Review issue** to open a linked thread with the issue URL and dates. Th
 
 ## Schedule a check
 
-In a Gmail or GitHub thread, choose **Schedule a check**, review the prompt and time, and save it. The server must be running. Results continue in the same thread. Manage, pause or delete checks in **Settings → Scheduled tasks**.
+In a Gmail or GitHub thread, choose **Schedule a check**, review the prompt and time, and save it. The server must be running. Results continue in the same thread. Manage, pause or delete checks in **Settings → Scheduled tasks**. Manage Slack watches directly in **Bots**.
 
 For an issue, scheduled checks run on the first check, after a failed check, after updates, and once a day from the day before Target according to the server clock. Closed issues are skipped. For a project-only bot, checks summarize matching open issues in the project thread. Mail checks use the frequency you select. Review suggestions in the thread before taking action.
 

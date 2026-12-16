@@ -1,5 +1,7 @@
 // Context tags are runtime singletons; drivers need multiple instances.
 import type {
+  BotError,
+  ModelSelection,
   ProviderConsumeResetCreditOutcome,
   AcpRegistryListSessionsResult,
   AcpRegistryListProvidersResult,
@@ -75,6 +77,32 @@ export interface ProviderInstance {
   ) => Effect.Effect<ProviderConsumeResetCreditOutcome, ProviderDriverError>;
   readonly orchestrationAdapter: ProviderAdapter.ProviderAdapter["Service"];
   readonly textGeneration: ProviderTextGeneration;
+  readonly slack?: {
+    readonly connect: Effect.Effect<
+      {
+        readonly identity: string;
+        readonly user: string;
+        readonly read: (
+          tool: "search_public_and_private" | "read_channel" | "read_thread",
+          args: Record<string, Schema.Json>,
+        ) => Effect.Effect<unknown, BotError>;
+      },
+      BotError,
+      Scope.Scope
+    >;
+    readonly assess: (input: {
+      readonly modelSelection: ModelSelection;
+      readonly prompt: string;
+      readonly onUsage?: (tokens: number) => void;
+    }) => Effect.Effect<
+      ReadonlyArray<{
+        readonly index: number;
+        readonly title: string;
+        readonly action: string;
+      }>,
+      BotError
+    >;
+  };
   /** Its text generation can investigate a checkout read-only, which review guides need. */
   readonly investigatesCheckout?: boolean;
   readonly auth?: ProviderAuthController;

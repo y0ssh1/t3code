@@ -1,0 +1,419 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, describe, it } from "@effect/vitest";
+import {
+  BotError,
+  ProviderInstanceId,
+  type SlackAlert,
+  type SlackReviewLimit,
+} from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
+import * as ServerConfig from "../config.ts";
+import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import * as BotStore from "./BotStore.ts";
+import { layer as checksLayer, reviewPage, SlackChecks } from "./SlackChecks.ts";
+import * as SlackMonitor from "./SlackMonitor.ts";
+import { reviewPlan } from "./SlackReview.ts";
+
+const user = "U00000001";
+const channel = "C00000001";
+const identity = "test-account";
+const root = "1797300000.000001";
+const reply = "1797300005.000002";
+const since = 1797299999000;
+const now = DateTime.makeUnsafe(since + 60_000);
+const slack = {
+  modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "test-model" },
+  target: "mentions",
+  locale: "ja",
+};
+const slackState: BotStore.SlackState = { identity, since, through: since, seen: [], alerts: [] };
+const alert: SlackAlert = {
+  topic: channel + ":" + root,
+  timestamp: root,
+  url: "https://example.slack.com/archives/" + channel + "/p1797300000000001",
+  source: "#reports",
+  title: "Review the report",
+  action: "Decide today.",
+  done: false,
+};
+const request = { user: "U00000002", ts: root, text: "<@" + user + "> Review this." };
+const search = [
+  "# Search Results",
+  "### Result 1 of 1",
+  "Channel: #reports (ID: " + channel + ")",
+  "From: Example",
+  "Permalink: [link](" + alert.url + ")",
+  "Text:",
+  "> fabricated content",
+].join("\n");
+
+function fixture(
+  input: {
+    results?: string;
+    pagination?: string;
+    owner?: string;
+    messages?: readonly { ts: string; user: string; text: string; bot_id?: string }[];
+  } = {},
+) {
+  const queries: unknown[] = [];
+  const prompts: string[] = [];
+  const connection: Parameters<typeof reviewPage>[0] = {
+    user,
+    identity,
+    read: (tool, params) => {
+      queries.push(params);
+      if (tool === "search_public_and_private")
+        return Effect.succeed({
+          results: input.results ?? search,
+          pagination_info: input.pagination ?? "End of results",
+        });
+      assert.equal(tool, "read_thread");
+      return Effect.succeed({
+        owner_id: input.owner ?? user,
+        slack_data: {
+          schema_version: 1,
+          ok: true,
+          channel_id: channel,
+          message_ts: root,
+          messages: input.messages ?? [request],
+        },
+      });
+    },
+  };
+  const assess: Parameters<typeof reviewPage>[1] = ({ prompt }) => {
+    prompts.push(prompt);
+    return Effect.succeed([
+      { index: 0, title: alert.title, action: alert.action },
+      { index: 3, title: "Unrelated", action: "Ignored" },
+    ]);
+  };
+  const run = (
+    state = slackState,
+    target = slack.target,
+    at = now,
+    reviewLimit: SlackReviewLimit = 12,
+  ) =>
+    reviewPage(
+      connection,
+      assess,
+      { slack: { ...slack, target, reviewLimit }, slackState: state },
+      at,
+    );
+  return { queries, prompts, run, connection, assess };
+}
+
+describe("Slack watches", () => {
+  it.effect(
+    "trusts only verified content and preserves the window and deduplication across pages",
+    () =>
+      Effect.gen(function* () {
+        const first = fixture({ pagination: "For the next page of results use cursor `next_1`" });
+        const { updates, ...window } = yield* first.run();
+        assert.deepEqual(updates, [alert]);
+        assert.deepInclude(first.queries[0], { keywords: ["<@" + user + ">"], sort_dir: "asc" });
+        assert.include(first.prompts[0]!, request.text);
+        assert.notInclude(first.prompts[0]!, "fabricated content");
+        assert.equal(window.through, since);
+        const last = fixture();
+        const result = yield* last.run({ ...window, alerts: updates });
+        assert.deepInclude(last.queries[0], {
+          cursor: "next_1",
+          before: String((since + 60_000) / 1000),
+        });
+        assert.equal(result.through, since + 60_000);
+        assert.isUndefined(result.page);
+        assert.deepEqual(last.prompts, []);
+        assert.deepEqual(result.updates, []);
+        assert.notInclude(JSON.stringify(window), request.text);
+      }),
+  );
+
+  it.effect(
+    "keeps other channels, unrelated messages, bot posts and answered requests out of model input",
+    () =>
+      Effect.gen(function* () {
+        for (const messages of [
+          [{ ...request, user }],
+          [{ ...request, bot_id: "bot" }],
+          [{ ...request, text: "announcement" }],
+          [{ ...request, text: "<@" + user + "> ありがとうございます！ 🙏" }],
+          [{ ...request, text: "<@" + user + "> :+1:" }],
+          [request, { ts: reply, user, text: "done" }],
+        ]) {
+          const sample = fixture({ messages });
+          yield* sample.run();
+          assert.deepEqual(sample.prompts, []);
+        }
+        for (const target of ["C00000002", "direct"]) {
+          const sample = fixture();
+          yield* sample.run(slackState, target);
+          assert.equal(sample.queries.length, 1);
+          assert.deepEqual(sample.prompts, []);
+        }
+        const other = fixture({ owner: "U00000003" });
+        assert.equal((yield* other.run().pipe(Effect.flip)).reason, "scope");
+        assert.deepEqual(other.prompts, []);
+        const switched = fixture();
+        assert.equal(
+          (yield* switched.run({ ...slackState, identity: "replaced" }).pipe(Effect.flip)).reason,
+          "scope",
+        );
+        assert.deepEqual(switched.queries, []);
+      }),
+  );
+
+  it.effect(
+    "batches ordinary posts by reference and drops a request answered during the wait",
+    () =>
+      Effect.gen(function* () {
+        const post = { ...request, text: "次回の日程を調整したいです。" };
+        const sample = fixture({ messages: [post] });
+        const { updates, ...window } = yield* sample.run(slackState, channel);
+        const state = { ...window, alerts: updates };
+        assert.deepEqual(sample.prompts, []);
+        assert.equal(state.queue?.length, 1);
+        assert.notInclude(JSON.stringify(state), post.text);
+        const at = DateTime.add(now, { minutes: 15 });
+        const answered = fixture({
+          results: "No results found.",
+          messages: [post, { ts: reply, user, text: "明日にしましょう" }],
+        });
+        const dropped = yield* answered.run(state, channel, at);
+        assert.deepEqual(answered.prompts, []);
+        assert.deepEqual(dropped.queue, []);
+        assert.deepEqual(dropped.reviews, []);
+        const remaining = fixture({ results: "No results found.", messages: [post] });
+        const reviewed = yield* remaining.run(state, channel, at);
+        assert.equal(remaining.prompts.length, 1);
+        assert.include(remaining.prompts[0]!, post.text);
+        assert.deepEqual(reviewed.queue, []);
+        assert.equal(reviewed.reviews?.length, 1);
+        const other = { ...state.queue![0]!, topic: channel + ":" + reply, timestamp: reply };
+        const partial = yield* reviewPage(
+          {
+            ...remaining.connection,
+            read: (tool, params) =>
+              params.message_ts === reply
+                ? Effect.fail(new BotError({ reason: "slack" }))
+                : remaining.connection.read(tool, params),
+          },
+          remaining.assess,
+          {
+            slack: { ...slack, target: channel },
+            slackState: { ...state, queue: [other, ...state.queue!] },
+          },
+          at,
+        );
+        assert.deepEqual(partial.updates, [alert]);
+        assert.deepEqual(partial.queue, [other]);
+      }),
+  );
+
+  it.effect("keeps manual-only checks local and charges only one explicit review", () =>
+    Effect.gen(function* () {
+      const text = "<@" + user + "> ありがとう。今日中に決められますか？";
+      const sample = fixture({ messages: [{ ...request, text }] });
+      const { updates, ...window } = yield* sample.run(slackState, slack.target, now, 0);
+      const state = { ...window, alerts: updates };
+      assert.equal(state.queue?.length, 1);
+      assert.deepEqual(sample.prompts, []);
+      const later = DateTime.add(now, { hours: 25 });
+      const deferred = yield* sample.run(state, slack.target, later, 0);
+      assert.deepEqual(sample.prompts, []);
+      assert.deepEqual(deferred.queue, state.queue);
+      const source = { slack: { ...slack, reviewLimit: 0 as const }, slackState: state };
+      const result = yield* reviewPage(sample.connection, sample.assess, source, later, {
+        manual: true,
+        reserve: (reservation) => {
+          assert.equal(reservation.reviews?.[0]?.manual, true);
+          assert.deepEqual(reservation.queue, state.queue);
+          assert.deepEqual(sample.prompts, []);
+          return Effect.succeed(true);
+        },
+      });
+      assert.deepEqual(result.updates, [alert]);
+      assert.deepEqual(result.queue, []);
+      assert.equal(sample.prompts.length, 1);
+      assert.include(sample.prompts[0]!, text);
+      assert.equal(reviewPlan(result, 12, DateTime.toEpochMillis(later)).automatic, 0);
+    }),
+  );
+
+  it.effect(
+    "counts failed attempts across restarts and respects rolling limits for urgent messages",
+    () =>
+      Effect.gen(function* () {
+        const current = DateTime.toEpochMillis(now);
+        const sample = fixture();
+        const saved: BotStore.SlackState[] = [];
+        const failed = yield* reviewPage(
+          sample.connection,
+          () => Effect.fail(new BotError({ reason: "analysis" })),
+          { slack, slackState },
+          now,
+          {
+            manual: false,
+            reserve: ({ updates, ...window }) => {
+              saved.push({ ...window, alerts: updates });
+              return Effect.succeed(true);
+            },
+          },
+        ).pipe(Effect.flip);
+        assert.equal(failed.reason, "analysis");
+        const checkpoint = saved[0]!;
+        assert.equal(checkpoint.reviews?.length, 1);
+        assert.equal(checkpoint.queue?.length, 1);
+        const retry = yield* sample.run(
+          checkpoint,
+          slack.target,
+          DateTime.add(now, { minutes: 1 }),
+        );
+        assert.equal(retry.queue?.length, 1);
+        assert.deepEqual(sample.prompts, []);
+        const hour = 3_600_000;
+        for (const [interval, limit, span] of [
+          [10 * 60_000, 4, hour],
+          [hour, 6, 24 * hour],
+        ] as const) {
+          const reviews = Array.from({ length: limit }, (_, i) => ({
+            manual: false,
+            at: current - (limit - i) * interval,
+          }));
+          const state = { ...checkpoint, reviews };
+          const due = reviews[0]!.at + span;
+          const quiet = fixture({ results: "No results found." });
+          yield* quiet.run(state, slack.target, DateTime.makeUnsafe(due - 1), 6);
+          assert.deepEqual(quiet.prompts, []);
+          const resumed = yield* quiet.run(state, slack.target, DateTime.makeUnsafe(due), 6);
+          assert.equal(quiet.prompts.length, 1);
+          assert.deepEqual(resumed.updates, [alert]);
+        }
+      }),
+  );
+  it.effect(
+    "follows unmentioned replies only for open requests and never reopens a handled duplicate",
+    () =>
+      Effect.gen(function* () {
+        const sample = fixture({
+          results: "No results found.",
+          messages: [request, { ...request, ts: reply, text: "The deadline is now noon." }],
+        });
+        const result = yield* sample.run({ ...slackState, alerts: [alert] });
+        assert.equal(result.updates.length, 1);
+        assert.equal(result.updates[0]?.topic, alert.topic);
+        assert.equal(result.updates[0]?.timestamp, reply);
+        assert.equal(
+          result.updates[0]?.url,
+          "https://example.slack.com/archives/" +
+            channel +
+            "/p1797300005000002?thread_ts=" +
+            root +
+            "&cid=" +
+            channel,
+        );
+        const merged = SlackMonitor.mergeAlerts([alert], result.updates);
+        const handled = { ...merged[0]!, done: true };
+        assert.deepEqual(SlackMonitor.mergeAlerts([handled], [alert, ...result.updates]), [
+          handled,
+        ]);
+        const paused = fixture({ results: "No results found." });
+        yield* paused.run({ ...slackState, alerts: [handled] });
+        assert.equal(paused.queries.length, 1);
+        assert.deepEqual(paused.prompts, []);
+      }),
+  );
+  it.effect(
+    "retries an interrupted provider on the server clock, limits sidebar data and stops on pause",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* BotStore.BotRegistry;
+        const profile = { id: "demo", name: "Demo", slack, slackState };
+        yield* store.save({ profiles: [profile], threads: [] });
+        const retired = yield* SlackChecks;
+        const gate = yield* ProviderInstallationGate.ProviderInstallationGate;
+        yield* gate.setInstallationResolver(() => Effect.interrupt);
+        let calls = 0;
+        const monitor = yield* SlackMonitor.make().pipe(
+          Effect.provideService(
+            SlackChecks,
+            SlackChecks.of({
+              verify: () => Effect.succeed(identity),
+              scan: (source, options) => {
+                const { slackState } = source;
+                calls++;
+                return calls === 1
+                  ? retired.scan(source, options)
+                  : Effect.succeed({
+                      ...slackState,
+                      through: slackState.through + 60_000,
+                      seen: [alert.topic],
+                      updates: [alert],
+                    });
+              },
+            }),
+          ),
+        );
+        const waitFor = (status: string) =>
+          monitor.subscribe({ botId: profile.id }).pipe(
+            Stream.filter((rows) => rows[0]?.status === status),
+            Stream.runHead,
+            Effect.map(Option.getOrThrow),
+          );
+        yield* monitor.start;
+        yield* waitFor("unavailable");
+        yield* TestClock.adjust("59 seconds");
+        assert.equal(calls, 1);
+        yield* TestClock.adjust("1 second");
+        const visible = yield* waitFor("watching");
+        assert.deepEqual(visible[0]?.alerts, [alert]);
+        const summary = yield* monitor
+          .subscribe({})
+          .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+        assert.deepEqual(summary[0]?.alerts, []);
+        assert.deepEqual(summary[0]?.review, { waiting: 0, automatic: 0 });
+        assert.equal(summary[0]?.pending, 1);
+        assert.equal(summary[0]?.latest, alert.timestamp);
+        yield* TestClock.adjust("1 minute");
+        const next = yield* monitor.subscribe({ botId: profile.id }).pipe(
+          Stream.filter((rows) => rows[0]?.checkedAt !== visible[0]?.checkedAt),
+          Stream.runHead,
+          Effect.map(Option.getOrThrow),
+        );
+        assert.equal(next[0]?.pending, 1);
+        const saved = (yield* store.read()).profiles[0]!;
+        assert.deepEqual(saved.slackState?.alerts, [alert]);
+        const paused = { ...saved, slackPaused: true };
+        yield* store.write.withPermit(
+          Effect.andThen(
+            store.save({ profiles: [paused], threads: [] }),
+            monitor.configure(paused),
+          ),
+        );
+        yield* waitFor("paused");
+        yield* TestClock.adjust("10 minutes");
+        assert.equal(calls, 3);
+      }).pipe(
+        Effect.provide(
+          BotStore.layer.pipe(
+            Layer.provide(
+              ServerConfig.layerTest(".", { prefix: "t3-slack-watch-test-" }).pipe(
+                Layer.provideMerge(NodeServices.layer),
+              ),
+            ),
+            Layer.merge(
+              checksLayer.pipe(
+                Layer.provide(ProviderInstanceRegistry.layerEmpty),
+                Layer.provideMerge(ProviderInstallationGate.layer),
+              ),
+            ),
+          ),
+        ),
+      ),
+  );
+});
