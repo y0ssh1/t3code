@@ -20,6 +20,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as BotStore from "./BotStore.ts";
+import * as FollowUps from "./FollowUps.ts";
 import * as GitHubProjects from "./GitHubProjects.ts";
 import * as ProjectChecks from "./ProjectChecks.ts";
 import * as MailChecks from "./MailChecks.ts";
@@ -58,7 +59,8 @@ export const make = Effect.fn("BotWatches.make")(function* () {
   const lastErrors = new Map<string, readonly string[]>();
   let unavailable = false;
   const publish = Effect.fn("BotWatches.publish")(function* (w: Watch, status?: Status) {
-    const usage = WatchState.budget(w, yield* nowMillis);
+    const now = yield* nowMillis;
+    const usage = WatchState.budget(w, now);
     const feed = feeds.get(w.botId);
     const pending = w.alerts.filter((a) => !a.done);
     yield* SubscriptionRef.update(state, (all) => {
@@ -80,7 +82,13 @@ export const make = Effect.fn("BotWatches.make")(function* () {
             : {}),
           checkedAt: w.checked ? DateTime.formatIso(DateTime.makeUnsafe(w.checked)) : null,
           alerts: w.alerts,
-          waiting: w.pendingComparisons ?? w.mail.reduce((n, m) => n + m.queue.length, 0),
+          followUps: FollowUps.upcoming(WatchState.followUps(w)),
+          waiting:
+            w.pendingComparisons ??
+            w.mail.reduce(
+              (n, m) => n + m.queue.filter((c) => !c.recheck || c.recheck.at <= now).length,
+              0,
+            ),
           full: w.mail.some((box) => box.queue.length >= 96),
           automatic: usage.automatic,
           tokens: usage.tokens,
@@ -168,14 +176,19 @@ export const make = Effect.fn("BotWatches.make")(function* () {
         yield* publish(watch, "sources");
         return 60;
       }
+      const usage = WatchState.budget(watch, now);
+      const due =
+        usage.allowed &&
+        now - usage.last >= 300_000 &&
+        watch.compared?.some((row) => row.recheck && row.recheck.at <= now);
       const interval =
-        compared.get(watch.botId) !== feed.digest
+        due || compared.get(watch.botId) !== feed.digest
           ? 60_000
           : watch.pendingComparisons
             ? 300_000
             : 600_000;
       if (!manual && watch.checked && now - watch.checked < interval) {
-        yield* publish(watch);
+        yield* publish(watch, "watching");
         return 60;
       }
       yield* publish(watch, "checking");
@@ -350,7 +363,8 @@ export const make = Effect.fn("BotWatches.make")(function* () {
       feeds.delete(id);
       compared.delete(id);
       if (profile.archived) {
-        if (!watch.paused) yield* persist(id, { ...watch, paused: true });
+        if (!watch.paused)
+          yield* persist(id, { ...WatchState.cancelFollowUp(watch), paused: true });
         yield* SubscriptionRef.update(state, (all) => all.filter((s) => s.botId !== id));
       } else yield* publish(watch, "scope");
       return;
@@ -453,7 +467,21 @@ export const make = Effect.fn("BotWatches.make")(function* () {
             seen: [],
             queue: [],
           }));
-          yield* persist(botId, { ...watch, paused: input.paused, since: now, mail });
+          yield* persist(botId, {
+            ...WatchState.cancelFollowUp(watch),
+            paused: input.paused,
+            since: now,
+            mail,
+          });
+          yield* configure(profile);
+          return;
+        }
+        if (input.type === "cancelFollowUp") {
+          if (!WatchState.followUps(watch).some((check) => check.id === input.id))
+            return yield* stale();
+          // A result already in flight must not recreate a cancelled follow-up.
+          yield* FiberMap.remove(workers, botId);
+          yield* persist(botId, WatchState.cancelFollowUp(watch, input.id));
           yield* configure(profile);
           return;
         }

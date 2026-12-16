@@ -87,6 +87,7 @@ export interface ProviderInstance {
             readonly identity: string;
             readonly search: (query: string, page?: string) => Effect.Effect<unknown, BotError>;
             readonly metadata: (messageId: string) => Effect.Effect<unknown, BotError>;
+            readonly latestInThread?: (threadId: string) => Effect.Effect<unknown, BotError>;
           }
         | undefined;
     },
@@ -104,6 +105,7 @@ export interface ProviderInstance {
         readonly index: number;
         readonly title: string;
         readonly action: string;
+        readonly recheckAt?: string | null;
         readonly evidence: readonly number[];
       }>,
       BotError
@@ -136,6 +138,7 @@ export interface ProviderInstance {
         readonly index: number;
         readonly title: string;
         readonly action: string;
+        readonly recheckAt?: string | null;
       }>,
       BotError
     >;

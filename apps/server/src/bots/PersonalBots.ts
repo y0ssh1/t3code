@@ -259,7 +259,17 @@ const make = Effect.gen(function* () {
           yield* monitor.configure(current, "manual");
           return { botId: current.id };
         }
-        if (input.type === "slackLimit") {
+        if (input.type === "cancelSlackFollowUp") {
+          if (!state.queue?.some((item) => item.recheck?.id === input.id))
+            return yield* new BotError({ reason: "missing" });
+          updated = {
+            ...current,
+            slackState: {
+              ...state,
+              queue: state.queue.filter((item) => item.recheck?.id !== input.id),
+            },
+          };
+        } else if (input.type === "slackLimit") {
           updated = { ...current, slack: { ...current.slack, reviewLimit: input.limit } };
         } else if (input.type === "pauseSlack") {
           if (!!current.slackPaused === input.paused) return { botId: current.id };
@@ -278,7 +288,7 @@ const make = Effect.gen(function* () {
               ...(input.done && state.queue
                 ? {
                     queue: state.queue.filter(
-                      (entry) => entry.topic !== input.topic || !entry.followUp,
+                      (entry) => entry.topic !== input.topic || (!entry.followUp && !entry.recheck),
                     ),
                   }
                 : {}),
@@ -302,6 +312,18 @@ const make = Effect.gen(function* () {
             seen: [],
             alerts,
             ...(reviews ? { reviews } : {}),
+          },
+        };
+      }
+      if (
+        (updated.slackPaused || updated.archived || updated.slack?.reviewLimit === 0) &&
+        updated.slackState?.queue?.some((c) => c.recheck)
+      ) {
+        updated = {
+          ...updated,
+          slackState: {
+            ...updated.slackState,
+            queue: updated.slackState.queue.filter((c) => !c.recheck),
           },
         };
       }

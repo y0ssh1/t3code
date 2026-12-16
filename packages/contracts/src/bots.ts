@@ -198,6 +198,48 @@ export const SlackAlert = Schema.Struct({
 });
 export type SlackAlert = typeof SlackAlert.Type;
 
+const Digest = Schema.String.check(Schema.isPattern(/^[a-f0-9]{16}$/));
+export const GmailMessageId = Schema.String.check(Schema.isPattern(/^[a-fA-F0-9]{6,64}$/));
+export const BotGmailAddress = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(254),
+  Schema.isPattern(/^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/),
+);
+
+export const BotIssue = Schema.Struct({
+  repository: TrimmedNonEmptyString.check(Schema.isPattern(/^[a-zA-Z0-9-]+\/[a-zA-Z0-9_.-]+$/)),
+  number: PositiveInt,
+  closed: Schema.Boolean,
+  parent: Schema.NullOr(PositiveInt),
+});
+export type BotIssue = typeof BotIssue.Type;
+
+export const BotFollowUp = Schema.Struct({
+  id: Digest,
+  at: Schema.Int,
+  title: SlackAlert.fields.title,
+  reason: TrimmedNonEmptyString.check(Schema.isMaxLength(300)),
+  source: Schema.Union([
+    Schema.Struct({
+      kind: Schema.Literal("gmail"),
+      address: BotGmailAddress,
+      messageId: GmailMessageId,
+    }),
+    Schema.Struct({
+      kind: Schema.Literal("issue"),
+      repository: BotIssue.fields.repository,
+      number: PositiveInt,
+      address: Schema.optionalKey(BotGmailAddress),
+    }),
+    Schema.Struct({
+      kind: Schema.Literal("slack"),
+      label: SlackAlert.fields.source,
+      url: SlackAlert.fields.url,
+    }),
+  ]),
+});
+export type BotFollowUp = typeof BotFollowUp.Type;
+const followUps = Schema.optionalKey(Schema.Array(BotFollowUp));
+
 export const SlackWatchInput = Schema.Struct({ botId: Schema.optionalKey(BotId) });
 export const SlackWatchStatus = Schema.Struct({
   pending: Schema.Int,
@@ -209,6 +251,7 @@ export const SlackWatchStatus = Schema.Struct({
   unavailableChannels: Schema.optionalKey(Schema.Array(SlackChannelId)),
   review: Schema.optionalKey(
     Schema.Struct({
+      followUps,
       waiting: Schema.Int,
       automatic: Schema.Int,
       tokens: Schema.optionalKey(Schema.Int),
@@ -229,10 +272,6 @@ export const SlackWatchStatus = Schema.Struct({
 export type SlackWatchStatus = typeof SlackWatchStatus.Type;
 export const SlackWatchList = Schema.Array(SlackWatchStatus);
 
-export const BotGmailAddress = TrimmedNonEmptyString.check(
-  Schema.isMaxLength(254),
-  Schema.isPattern(/^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/),
-);
 export const BotGmailAddresses = Schema.NonEmptyArray(BotGmailAddress).check(
   Schema.isMaxLength(32),
   Schema.makeFilter(
@@ -316,6 +355,7 @@ export const BotChange = Schema.Union([
   Schema.Struct({ type: Schema.Literal("notes"), botId: BotId, ...BotNotes }),
   Schema.Struct({ type: Schema.Literal("pauseSlack"), botId: BotId, paused: Schema.Boolean }),
   Schema.Struct({ type: Schema.Literal("checkSlack"), botId: BotId }),
+  Schema.Struct({ type: Schema.Literal("cancelSlackFollowUp"), botId: BotId, id: Digest }),
   Schema.Struct({ type: Schema.Literal("slackLimit"), botId: BotId, limit: SlackReviewLimit }),
   Schema.Struct({
     type: Schema.Literal("resolveSlack"),
@@ -327,14 +367,6 @@ export const BotChange = Schema.Union([
 ]);
 
 export const BotProjectInput = Schema.Struct({ botId: BotId });
-export const BotIssue = Schema.Struct({
-  repository: TrimmedNonEmptyString.check(Schema.isPattern(/^[a-zA-Z0-9-]+\/[a-zA-Z0-9_.-]+$/)),
-  number: PositiveInt,
-  closed: Schema.Boolean,
-  parent: Schema.NullOr(PositiveInt),
-});
-export type BotIssue = typeof BotIssue.Type;
-
 export const BotProjectItem = Schema.Struct({
   id: TrimmedNonEmptyString,
   title: Schema.String,
@@ -356,8 +388,6 @@ export type BotProject = typeof BotProject.Type;
 export const botIssueUrl = (issue: Pick<BotIssue, "repository" | "number">) =>
   `https://github.com/${issue.repository}/issues/${issue.number}`;
 
-const Digest = Schema.String.check(Schema.isPattern(/^[a-f0-9]{16}$/));
-export const GmailMessageId = Schema.String.check(Schema.isPattern(/^[a-fA-F0-9]{6,64}$/));
 const GmailEvidence = Schema.Struct({
   kind: Schema.Literal("gmail"),
   address: BotGmailAddress,
@@ -461,6 +491,7 @@ export const BotWatchCommand = Schema.Union([
   Schema.Struct({ type: Schema.Literal("stop"), ...WatchRef }),
   Schema.Struct({ type: Schema.Literal("pause"), ...WatchRef, paused: Schema.Boolean }),
   Schema.Struct({ type: Schema.Literal("review"), ...WatchRef }),
+  Schema.Struct({ type: Schema.Literal("cancelFollowUp"), ...WatchRef, id: Digest }),
   Schema.Struct({
     type: Schema.Literal("resolve"),
     ...WatchRef,
@@ -493,6 +524,7 @@ export const BotWatchStatus = Schema.Struct({
       threadCount: Schema.optionalKey(Schema.Int),
       checkedAt: Schema.NullOr(IsoDateTime),
       alerts: Schema.Array(BotInsight),
+      followUps,
       waiting: Schema.Int,
       full: Schema.Boolean,
       automatic: Schema.Int,

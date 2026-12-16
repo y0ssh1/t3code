@@ -7,14 +7,15 @@ const day = 24 * hour;
 const batchSize = 16;
 export const queueFull = (state: Pick<SlackState, "queue">) => (state.queue?.length ?? 0) >= 96;
 
-export function nextBatch({
-  queue = [],
-  channelWindows,
-}: Pick<SlackState, "queue" | "channelWindows">) {
+export function nextBatch(
+  { queue = [], channelWindows }: Pick<SlackState, "queue" | "channelWindows">,
+  now: number,
+) {
   const unavailable = new Set(channelWindows?.filter((w) => w.unavailable).map((w) => w.id));
   const blocked = (topic: string) =>
     unavailable.size && Number(unavailable.has(topic.split(":", 1)[0]!));
   return queue
+    .filter((row) => !row.recheck || row.recheck.at <= now)
     .toSorted(
       (a, b) =>
         blocked(a.topic) - blocked(b.topic) ||
@@ -56,7 +57,7 @@ export function reviewPlan(
   limit: SlackSource["reviewLimit"] = DEFAULT_SLACK_REVIEW_LIMIT,
   now: number,
 ) {
-  const { queue = [] } = state;
+  const queue = (state.queue ?? []).filter((row) => !row.recheck || row.recheck.at <= now);
   const reviews = state.reviews?.filter((r) => r.at > now - day) ?? [];
   const automatic = reviews.filter((r) => !r.manual);
   const waiting = queue.length;

@@ -15,6 +15,7 @@ import {
   ProviderInstanceId,
 } from "@t3tools/contracts";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -86,7 +87,7 @@ const feed = (text: string, environmentId = projectSource.environmentId) => {
         },
         {
           threadId: ThreadId.make("unrelated"),
-          title: "Expenses",
+          title: "Rollout expenses #75",
           at: "2026-12-14T08:00:00Z",
           text: "Unrelated notes",
           issues: [],
@@ -120,6 +121,9 @@ const fixture = Effect.fn("test.watches")(function* (comparison = false) {
     closed: false,
     reply: [0],
     subject: "Order #42",
+    recheckAt: "",
+    latestId: "123456ab",
+    threadReads: 0,
   };
   const project = (): BotProject => ({
     title: "Release",
@@ -171,6 +175,24 @@ const fixture = Effect.fn("test.watches")(function* (comparison = false) {
               ],
             };
           }),
+        latestInThread: (threadId) =>
+          Effect.sync(() => {
+            inputs.threadReads++;
+            assert.equal(threadId, "000000ab");
+            assert.equal(address, first);
+            return {
+              id: threadId,
+              messages: [
+                {
+                  id: inputs.latestId,
+                  thread_id: threadId,
+                  label_ids: ["INBOX"],
+                  snippet: "Expected dispatch at 11:15",
+                  payload: { body: { content: "Never send the complete message" } },
+                },
+              ],
+            };
+          }),
         metadata: (id) =>
           inputs.removed && address === first
             ? Effect.fail(new BotError({ reason: "gmail" }))
@@ -186,14 +208,18 @@ const fixture = Effect.fn("test.watches")(function* (comparison = false) {
           const finding = {
             index: 0,
             title: prompt.includes("Moved to Monday") ? "Monday release" : "Order due",
-            action: "Confirm?",
+            action: inputs.recheckAt ? "Check the promised dispatch" : "Confirm?",
+            recheckAt: inputs.recheckAt || null,
             evidence: comparison ? inputs.reply : [],
           };
           return [finding, finding, { ...finding, index: 7 }];
         }),
     },
   };
+  // Keep the static profile read on the test clock. Watch checkpoints still use real disk.
+  const profiles = yield* bots.read();
   const make = BotWatches.make().pipe(
+    Effect.provideService(BotStore.BotRegistry, { ...bots, read: () => Effect.succeed(profiles) }),
     Effect.provideService(GitHubProjects.GitHubProjects, {
       read: (url) =>
         Effect.sync(() => {
@@ -210,10 +236,14 @@ const fixture = Effect.fn("test.watches")(function* (comparison = false) {
   );
   const watches = yield* make;
   yield* watches.start;
-  const read = (status: BotWatchStatus["status"], from = watches) =>
+  const read = (
+    status: BotWatchStatus["status"],
+    from = watches,
+    ready: (w: BotWatchStatus) => boolean = () => true,
+  ) =>
     from.subscribe({ botId: bot.id }).pipe(
       Stream.map((all) => all[0]),
-      Stream.filter((w): w is BotWatchStatus => w?.status === status),
+      Stream.filter((w): w is BotWatchStatus => w?.status === status && ready(w)),
       Stream.runHead,
       Effect.map(Option.getOrThrow),
     );
@@ -221,6 +251,112 @@ const fixture = Effect.fn("test.watches")(function* (comparison = false) {
 });
 
 describe("Opt-in bot watches", () => {
+  it.effect(
+    "waits without a model across restarts, verifies only the original mail, then raises a finding",
+    () =>
+      Effect.gen(function* () {
+        const { make, read, inputs, prompts, bots } = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const f = yield* fixture();
+            f.inputs.recheckAt = "2026-12-15T11:15:00+09:00";
+            yield* f.watches.change({ ...start, config: { ...config, accounts: [first] } });
+            const waiting = yield* f.read("watching");
+            assert.equal(waiting.pending, 0);
+            assert.equal(waiting.details?.waiting, 0);
+            assert.equal(waiting.details?.followUps?.[0]?.at, now + 15 * 60_000);
+            assert.equal(waiting.details?.followUps?.length, 1);
+            return f;
+          }),
+        );
+        yield* TestClock.adjust("14 minutes");
+        const restarted = yield* make;
+        yield* restarted.start;
+        yield* read("watching", restarted);
+        inputs.recheckAt = "";
+        assert.lengthOf(prompts, 1);
+        assert.equal(inputs.threadReads, 0);
+        yield* TestClock.adjust("1 minute");
+        const ready = yield* read("watching", restarted, (w) => w.pending === 1);
+        assert.equal(ready.pending, 1);
+        assert.deepEqual(ready.details?.followUps, []);
+        assert.equal(ready.details?.automatic, 2);
+        assert.lengthOf(prompts, 2);
+        assert.include(prompts[1]!, "Check the promised dispatch");
+        assert.include(prompts[1]!, "Expected dispatch");
+        assert.notInclude(prompts[1]!, "Never send the complete message");
+        assert.equal(inputs.threadReads, 1);
+        assert.deepEqual((yield* bots.read()).threads, []);
+      }).pipe(Effect.provide(layer)),
+  );
+  it.effect(
+    "drops obsolete follow-ups without AI when a newer message exists or a user cancels",
+    () =>
+      Effect.gen(function* () {
+        const { watches, read, inputs, prompts } = yield* fixture();
+        inputs.recheckAt = "2026-12-15T02:20:00Z";
+        yield* watches.change(start);
+        const initial = yield* read("watching");
+        yield* TestClock.adjust("3 minutes");
+        const current = yield* read("watching", watches, (w) => w.details?.automatic === 2);
+        const plans = current.details!.followUps!;
+        assert.lengthOf(plans, 2);
+        const cancel = {
+          type: "cancelFollowUp",
+          botId: bot.id,
+          watchId: initial.watchId,
+          id: plans[1]!.id,
+        } as const;
+        yield* watches.change(cancel);
+        yield* read("watching");
+        assert.equal((yield* watches.change(cancel).pipe(Effect.flip)).reason, "watch");
+        inputs.latestId = "aadcdef1";
+        yield* TestClock.adjust("11 minutes");
+        yield* read(
+          "watching",
+          watches,
+          (w) =>
+            w.details?.checkedAt === DateTime.formatIso(DateTime.makeUnsafe(now + 14 * 60_000)),
+        );
+        yield* TestClock.adjust("6 minutes");
+        const result = yield* read("watching", watches, (w) => !w.details?.followUps?.length);
+        assert.lengthOf(prompts, 2);
+        assert.equal(result.pending, 0);
+        assert.deepEqual(result.details?.followUps, []);
+        assert.equal(inputs.threadReads, 1);
+      }).pipe(Effect.provide(layer)),
+  );
+  it.effect("revisits unchanged issues with a live snapshot, then retires the plan on close", () =>
+    Effect.gen(function* () {
+      const { watches, read, inputs, prompts } = yield* fixture(true);
+      inputs.recheckAt = "2026-12-15T02:15:00Z";
+      yield* watches.change({ ...start, config: projectConfig });
+      const current = feed("Dispatch promised");
+      yield* watches.change(current);
+      const initial = yield* read("watching");
+      assert.equal(initial.details?.followUps?.[0]?.source.kind, "issue");
+      yield* TestClock.adjust("7 minutes");
+      yield* watches.change(current);
+      yield* TestClock.adjust("3 minutes");
+      yield* read(
+        "watching",
+        watches,
+        (w) => w.details?.checkedAt === DateTime.formatIso(DateTime.makeUnsafe(now + 10 * 60_000)),
+      );
+      yield* watches.change(current);
+      assert.lengthOf(prompts, 1);
+      inputs.recheckAt = "2026-12-15T03:30:00Z";
+      yield* TestClock.adjust("5 minutes");
+      const result = yield* read("watching", watches, (w) => w.details?.automatic === 2);
+      assert.lengthOf(prompts, 2);
+      assert.include(prompts[1]!, "Check the promised dispatch");
+      assert.notEqual(result.details?.followUps?.[0]?.id, initial.details?.followUps?.[0]?.id);
+      assert.equal(result.details?.followUps?.length, 1);
+      inputs.closed = true;
+      yield* watches.change({ type: "review", watchId: initial.watchId, botId: bot.id });
+      assert.deepEqual((yield* read("watching")).details?.followUps, []);
+      assert.lengthOf(prompts, 2);
+    }).pipe(Effect.provide(layer)),
+  );
   it.effect(
     "requires the exact approved T3 environment, expires offline input and reacts to new evidence on an unchanged board",
     () =>
@@ -382,10 +518,13 @@ describe("Opt-in bot watches", () => {
         assert.equal(state.details?.waiting, 2);
         assert.lengthOf(prompts, 0);
         inputs.changed = first;
+        inputs.recheckAt = "2026-12-15T03:00:00Z";
         reads.length = 0;
         yield* watches.change({ type: "review", ...ref });
         const result = yield* read("gmail");
         assert.deepEqual(result.details?.unavailable, [first]);
+        assert.deepEqual(result.details?.followUps, []);
+        assert.equal(result.pending, 0);
         assert.deepEqual(reads, [second]);
         assert.lengthOf(prompts, 1);
         assert.include(prompts[0]!, second);

@@ -23,6 +23,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "../ui/dialog";
+import { FollowUpHint } from "./FollowUps";
 import { ReviewLimitSelect } from "./ReviewLimitSelect";
 import { useBotReviewModel } from "./useBotReviewModel";
 
@@ -170,6 +171,7 @@ export function WatchSetup({
                 </p>
               )}
               <ReviewLimitSelect disabled={busy} value={limit} onChange={setLimit} />
+              {limit > 0 && <FollowUpHint />}
             </div>
             <p className="text-xs leading-relaxed text-muted-foreground">
               {comparison ? (

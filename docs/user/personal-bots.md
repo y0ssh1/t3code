@@ -24,6 +24,16 @@ Creating a bot leaves its inbox idle. Choose **Watch Gmail**, check just the acc
 
 The server keeps pending message IDs and recent findings, including subjects and references. A pause clears waiting mail. Resuming starts from that point. **Stop watching** clears the watch and its findings while retaining your threads. Start again to choose a different set of sources. Archiving pauses this watch and restoring leaves it paused.
 
+## Let a bot check back later
+
+On desktop or web, choose an automatic review limit for a Gmail, Slack or project watch. A review can flag something now, plan a follow-up or skip it. For example, if a supplier promises tracking details by 4 PM, the bot can wait until then to check the conversation. Waiting uses no model calls. The watch keeps looking for new information, so a new message or a changed project decision can prompt an earlier review.
+
+**Planned follow-ups** shows the local time, reason and source. **Cancel follow-up** removes that check and leaves the watch running. Only findings under **Needs attention** count toward the badge. The watch never starts a T3 thread or posts a reply. Choose **Investigate in a thread** to take it further.
+
+Before a follow-up, the server checks the source again. For Gmail this requires access to the latest message in the original thread. The connector may return its body, but only headers and a short preview go to the model. A newer message supersedes the old check. For Slack, an answer from you can clear the check without a model call. Project checks still require a connected client with fresh T3 excerpts.
+
+The server saves up to 24 plans per watch across restarts. A first check can be 15 minutes to 14 days away. The same evidence can lead to one further wait of at least an hour. Automatic reviews share the watch’s hourly and daily limits, so checks may run later if the server sleeps or the limit is reached. **Manual only** disables planning. Pausing, archiving or stopping clears planned checks.
+
 ## Create a bot from a conversation
 
 Start a thread on the Personal server that has your connections. If your agent supports T3's built-in MCP tools, you can ask it to set up a bot in plain language.
@@ -125,7 +135,7 @@ Keep the Personal server running and the app or browser tab where you started th
 
 The bot checks open issues against those conversations and up to 50 recent messages from the last 14 days per selected mailbox, including sent mail. It looks for issue links, numbers and matching terms. A new decision in T3, a changed email or an approaching review date can prompt a suggestion even if nobody edited the board. It can miss a decision outside those excerpts.
 
-Reviews use issue details and relevant excerpts from T3 and at most one mailbox at a time. The default is six automatic reviews per 24 hours, with up to four per hour. Unchanged comparisons use no model calls. **Review now with AI** requests one extra batch.
+Reviews use issue details and relevant excerpts from T3 and at most one mailbox at a time. The default is six automatic reviews per 24 hours, with up to four per hour. An unchanged comparison skips automatic review unless a planned follow-up is due. **Review now with AI** requests one extra batch.
 
 Open the sources under a suggestion to check what changed. **Investigate in a thread** hands the question to a T3 agent. The watch itself never edits GitHub, sends mail or starts a conversation. **Mark handled** and **Reopen** change the suggestion in Personal only. You can **Pause** and **Resume** a watch. To change sources, choose **Stop watching** and select them again. Stopping clears the watch and its findings. Existing conversations remain.
 

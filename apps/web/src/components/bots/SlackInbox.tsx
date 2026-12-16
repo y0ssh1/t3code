@@ -19,6 +19,7 @@ import {
 import { useOpenLink } from "~/browser/useOpenLink";
 import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
+import { FollowUps } from "./FollowUps";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { ReviewLimitSelect } from "./ReviewLimitSelect";
@@ -261,6 +262,11 @@ export function SlackInbox({
           )
         )}
       </div>
+      <FollowUps
+        items={review?.followUps}
+        disabled={disabled}
+        cancel={(id) => onChange({ type: "cancelSlackFollowUp", botId: bot.id, id })}
+      />
       {!!resolved.length && (
         <details>
           <summary className="cursor-pointer text-sm text-muted-foreground">

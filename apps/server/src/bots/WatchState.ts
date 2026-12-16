@@ -12,6 +12,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as ServerConfig from "../config.ts";
+import * as FollowUps from "./FollowUps.ts";
 
 const Candidate = Schema.Struct({
   id: GmailMessageId,
@@ -20,6 +21,7 @@ const Candidate = Schema.Struct({
   queuedAt: Schema.Number,
   priority: Schema.Boolean,
   retryAt: Schema.optionalKey(Schema.Number),
+  recheck: Schema.optionalKey(FollowUps.FollowUp),
 });
 export type Candidate = typeof Candidate.Type;
 const Mailbox = Schema.Struct({
@@ -41,7 +43,12 @@ const Watch = Schema.Struct({
   checked: Schema.Number,
   compared: Schema.optionalKey(
     Schema.Array(
-      Schema.Struct({ topic: BotInsight.fields.topic, basis: BotInsight.fields.version }),
+      Schema.Struct({
+        topic: BotInsight.fields.topic,
+        basis: BotInsight.fields.version,
+        revision: Schema.optionalKey(BotInsight.fields.version),
+        recheck: Schema.optionalKey(FollowUps.FollowUp),
+      }),
     ),
   ),
   pendingComparisons: Schema.optionalKey(Schema.Int),
@@ -52,6 +59,30 @@ const Watch = Schema.Struct({
   ),
 });
 export type Watch = typeof Watch.Type;
+
+export function followUps(watch: Watch) {
+  return watch.config.kind === "project"
+    ? FollowUps.pending(watch.compared ?? [])
+    : watch.mail.flatMap((m) => FollowUps.pending(m.queue));
+}
+
+export function cancelFollowUp(watch: Watch, id?: string): Watch {
+  return {
+    ...watch,
+    mail: watch.mail.map((box) => ({
+      ...box,
+      queue: box.queue.filter((c) => !c.recheck || (id && c.recheck.id !== id)),
+    })),
+    ...(watch.compared
+      ? {
+          compared: watch.compared.map((c) =>
+            c.recheck && (!id || c.recheck.id === id) ? { topic: c.topic, basis: c.basis } : c,
+          ),
+        }
+      : {}),
+  };
+}
+
 const state = Schema.fromJsonString(Schema.Array(Watch));
 const encode = Schema.encodeEffect(state);
 const decode = Schema.decodeUnknownEffect(state);

@@ -23,6 +23,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../config.ts";
+import { FollowUp } from "./FollowUps.ts";
 
 const QueuedConversation = Schema.Struct({
   topic: SlackAlert.fields.topic,
@@ -32,6 +33,7 @@ const QueuedConversation = Schema.Struct({
   queuedAt: Schema.Number,
   priority: Schema.Boolean,
   followUp: Schema.optionalKey(Schema.Boolean),
+  recheck: Schema.optionalKey(FollowUp),
 });
 export type QueuedConversation = typeof QueuedConversation.Type;
 const Review = Schema.Struct({
