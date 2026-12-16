@@ -2574,6 +2574,16 @@ export function createServerEnvironmentAtoms<R, E>(
       scheduler: configScheduler,
       concurrency: configConcurrency,
     }),
+    botWatches: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:personal-bots:watches",
+      tag: WS_METHODS.botsWatch,
+    }),
+    changeBotWatch: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:personal-bots:watch:change",
+      tag: WS_METHODS.botsWatchChange,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
     slackWatch: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:personal-bots:slack",
       tag: WS_METHODS.botsSlackWatch,

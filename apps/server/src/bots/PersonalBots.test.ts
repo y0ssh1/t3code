@@ -84,6 +84,13 @@ describe("Bot scope", () => {
         for (const address of selected.gmail.accounts) assert.include(context, address);
         for (const unrelated of [other.gmail, other.memory, mail.gmailLinkId])
           assert.notInclude(context, unrelated);
+        yield* store.save({ profiles: [selected], threads: [{ ...bound, mailbox: mail.gmail }] });
+        const handoff = BotStore.botContext(yield* start());
+        assert.include(handoff, mail.gmail);
+        assert.notInclude(handoff, "billing@example.com");
+        yield* store.save({ profiles: [selected], threads: [{ ...bound, mailbox: other.gmail }] });
+        assert.equal((yield* start().pipe(Effect.flip)).reason, "scope");
+        yield* store.save({ profiles: [selected], threads: [bound] });
         const wrongProvider = yield* store
           .binding(thread.threadId, thread.projectId, ProviderInstanceId.make("other"))
           .pipe(Effect.flip);

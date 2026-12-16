@@ -42,7 +42,7 @@ import {
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Textarea } from "../ui/textarea";
-import { useSlackModel } from "./useSlackModel";
+import { useBotReviewModel } from "./useBotReviewModel";
 
 const managerUrl =
   "https://api.slack.com/apps?new_app=1&manifest_json=" +
@@ -445,7 +445,7 @@ function ReplyEditor({
   const [name, setName] = useState(bot.name.slice(0, 35));
   const [instructions, setInstructions] = useState(app?.instructions ?? "");
   const [threadReplies, setThreadReplies] = useState(true);
-  const { model, picker } = useSlackModel(environmentId, busy, app?.modelSelection);
+  const { model, picker } = useBotReviewModel(environmentId, busy, app?.modelSelection);
   const ref = app ? { botId: bot.id, appId: app.appId } : undefined;
   return (
     <SlackPage

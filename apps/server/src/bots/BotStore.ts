@@ -1,5 +1,8 @@
 import {
   BotError,
+  BotGmailAddress,
+  BotInsight,
+  botGmailAddresses,
   BotProfile,
   CommandId,
   ProjectId,
@@ -70,6 +73,9 @@ const Binding = Schema.Struct({
   projectId: ProjectId,
   botId: Profile.fields.id,
   revision: Schema.String,
+  insightTopic: Schema.optionalKey(BotInsight.fields.topic),
+  insightVersion: Schema.optionalKey(BotInsight.fields.version),
+  mailbox: Schema.optionalKey(BotGmailAddress),
   slackAppTopic: Schema.optionalKey(SlackAppTopic),
   slackTopic: Schema.optionalKey(SlackAlert.fields.topic),
   slackTimestamp: Schema.optionalKey(SlackAlert.fields.timestamp),
@@ -157,6 +163,11 @@ export const makeReader = Effect.fn("BotStore.makeReader")(function* () {
       thread.revision !== scopeRevision(profile)
     ) {
       return yield* new BotError({ reason: "scope" });
+    }
+    if (thread.mailbox) {
+      if (!botGmailAddresses(profile.gmail).includes(thread.mailbox))
+        return yield* new BotError({ reason: "scope" });
+      return { profile: { ...profile, gmail: thread.mailbox }, thread };
     }
     return { profile, thread };
   });

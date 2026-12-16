@@ -21,7 +21,7 @@ import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
-import { SlackReviewSelect } from "./SlackReviewSelect";
+import { ReviewLimitSelect } from "./ReviewLimitSelect";
 
 export function SlackInbox({
   bot,
@@ -191,7 +191,7 @@ export function SlackInbox({
           </div>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-          <SlackReviewSelect
+          <ReviewLimitSelect
             value={limit}
             disabled={disabled || watch?.status === "checking"}
             onChange={(limit) => onChange({ type: "slackLimit", botId: bot.id, limit })}

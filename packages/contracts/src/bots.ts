@@ -298,6 +298,8 @@ export const BotList = Schema.Struct({
       threadId: ThreadId,
       projectId: ProjectId,
       issueUrl: Schema.optionalKey(TrimmedNonEmptyString),
+      insightTopic: Schema.optionalKey(TrimmedNonEmptyString),
+      insightVersion: Schema.optionalKey(TrimmedNonEmptyString),
       slackTopic: Schema.optionalKey(SlackAlert.fields.topic),
       slackTimestamp: Schema.optionalKey(SlackAlert.fields.timestamp),
     }),
@@ -354,10 +356,87 @@ export type BotProject = typeof BotProject.Type;
 export const botIssueUrl = (issue: Pick<BotIssue, "repository" | "number">) =>
   `https://github.com/${issue.repository}/issues/${issue.number}`;
 
+const Digest = Schema.String.check(Schema.isPattern(/^[a-f0-9]{16}$/));
+export const GmailMessageId = Schema.String.check(Schema.isPattern(/^[a-fA-F0-9]{6,64}$/));
+export const BotEvidence = Schema.Struct({
+  kind: Schema.Literal("gmail"),
+  address: BotGmailAddress,
+  messageId: GmailMessageId,
+  subject: Schema.String.check(Schema.isMaxLength(200)),
+  at: IsoDateTime,
+});
+export type BotEvidence = typeof BotEvidence.Type;
+export const botMailUrl = (address: string, messageId: string) =>
+  `https://mail.google.com/mail/u/?authuser=${encodeURIComponent(address)}#all/${messageId}`;
+
+const InsightRef = { topic: Digest, version: Digest };
+export const BotInsight = Schema.Struct({
+  ...InsightRef,
+  at: IsoDateTime,
+  title: TrimmedNonEmptyString.check(Schema.isMaxLength(150)),
+  action: TrimmedNonEmptyString.check(Schema.isMaxLength(550)),
+  evidence: Schema.NonEmptyArray(BotEvidence).check(Schema.isMaxLength(5)),
+  done: Schema.Boolean,
+});
+export type BotInsight = typeof BotInsight.Type;
+
+export const BotWatchConfig = Schema.Struct({
+  kind: Schema.Literal("gmail"),
+  accounts: BotGmailAddresses,
+  modelSelection: ModelSelection,
+  locale: Schema.String.check(Schema.isPattern(/^[a-zA-Z-]{2,20}$/)),
+  limit: SlackReviewLimit,
+});
+export type BotWatchConfig = typeof BotWatchConfig.Type;
+const WatchRef = { botId: BotId, watchId: BotId };
+export const BotWatchCommand = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("start"), botId: BotId, config: BotWatchConfig }),
+  Schema.Struct({ type: Schema.Literal("stop"), ...WatchRef }),
+  Schema.Struct({ type: Schema.Literal("pause"), ...WatchRef, paused: Schema.Boolean }),
+  Schema.Struct({ type: Schema.Literal("review"), ...WatchRef }),
+  Schema.Struct({
+    type: Schema.Literal("resolve"),
+    ...WatchRef,
+    ...InsightRef,
+    done: Schema.Boolean,
+  }),
+]);
+export type BotWatchCommand = typeof BotWatchCommand.Type;
+export const BotWatchInput = Schema.Struct({ botId: Schema.optionalKey(BotId) });
+export const BotWatchStatus = Schema.Struct({
+  ...WatchRef,
+  status: Schema.Literals([
+    "watching",
+    "checking",
+    "paused",
+    "scope",
+    "gmail",
+    "analysis",
+    "failed",
+  ]),
+  pending: Schema.Int,
+  latest: Schema.NullOr(IsoDateTime),
+  details: Schema.optionalKey(
+    Schema.Struct({
+      config: BotWatchConfig,
+      checkedAt: Schema.NullOr(IsoDateTime),
+      alerts: Schema.Array(BotInsight),
+      waiting: Schema.Int,
+      full: Schema.Boolean,
+      automatic: Schema.Int,
+      tokens: Schema.Int,
+      unavailable: Schema.Array(BotGmailAddress),
+    }),
+  ),
+});
+export type BotWatchStatus = typeof BotWatchStatus.Type;
+export const BotWatchList = Schema.Array(BotWatchStatus);
+
 export const BotOpenInput = Schema.Struct({
   commandId: CommandId,
   botId: BotId,
   itemId: Schema.optionalKey(TrimmedNonEmptyString),
+  insight: Schema.optionalKey(Schema.Struct({ watchId: BotId, ...InsightRef })),
   slackAppTopic: Schema.optionalKey(SlackAppTopic),
   slackTopic: Schema.optionalKey(SlackAlert.fields.topic),
   slackTimestamp: Schema.optionalKey(SlackAlert.fields.timestamp),
@@ -382,6 +461,7 @@ export class BotError extends Schema.TaggedError<BotError>()("BotError", {
     "slack",
     "gmail",
     "analysis",
+    "watch",
   ]),
 }) {
   // Keep local diagnostics off the wire. A schema failure can contain the entire settings file.
@@ -414,6 +494,8 @@ export class BotError extends Schema.TaggedError<BotError>()("BotError", {
         return "Could not read Slack. Check the selected local Codex connection and channel access.";
       case "gmail":
         return "Check the Gmail accounts connected to this Codex instance and try again.";
+      case "watch":
+        return "Check the selected sources and local Codex model. Refresh if this watch changed.";
       case "analysis":
         return "Could not review Slack updates. Check the selected Codex model.";
     }

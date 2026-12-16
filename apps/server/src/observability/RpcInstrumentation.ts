@@ -180,6 +180,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.botsSlackChannels]: "bots",
   [WS_METHODS.botsSlackAppChange]: "bots",
   [WS_METHODS.botsSlackAppStatus]: "bots",
+  [WS_METHODS.botsWatch]: "bots",
+  [WS_METHODS.botsWatchChange]: "bots",
   [WS_METHODS.botsSlackWatch]: "bots",
   [WS_METHODS.botsChange]: "bots",
   [WS_METHODS.botsProject]: "bots",

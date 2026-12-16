@@ -79,6 +79,36 @@ export interface ProviderInstance {
   readonly orchestrationAdapter: ProviderAdapter.ProviderAdapter["Service"];
   readonly textGeneration: ProviderTextGeneration;
   readonly gmailAccounts?: Effect.Effect<BotGmailOptions["accounts"], BotError>;
+  readonly gmailWatch?: Effect.Effect<
+    {
+      readonly invalidate: Effect.Effect<void>;
+      readonly mailbox: (address: string) =>
+        | {
+            readonly identity: string;
+            readonly search: (query: string, page?: string) => Effect.Effect<unknown, BotError>;
+            readonly metadata: (messageId: string) => Effect.Effect<unknown, BotError>;
+          }
+        | undefined;
+    },
+    BotError,
+    Scope.Scope
+  >;
+  readonly reviewBot?: {
+    readonly available: Effect.Effect<boolean>;
+    readonly assess: (input: {
+      readonly modelSelection: ModelSelection;
+      readonly prompt: string;
+      readonly onUsage: (tokens: number) => void;
+    }) => Effect.Effect<
+      ReadonlyArray<{
+        readonly index: number;
+        readonly title: string;
+        readonly action: string;
+        readonly evidence: readonly number[];
+      }>,
+      BotError
+    >;
+  };
   readonly slack?: {
     readonly connect: Effect.Effect<
       {

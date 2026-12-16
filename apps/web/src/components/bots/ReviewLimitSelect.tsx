@@ -3,7 +3,7 @@ import { useGT } from "gt-react";
 import { useId } from "react";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 
-export function SlackReviewSelect({
+export function ReviewLimitSelect({
   value,
   disabled,
   onChange,

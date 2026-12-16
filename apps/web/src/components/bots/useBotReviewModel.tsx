@@ -7,13 +7,14 @@ import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "~/state/server";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { readCodexSetupMode } from "../settings/CodexSetupSection.logic";
 import { scheduledTaskDefaultModel } from "../settings/scheduledTasksSettings.logic";
-import type { ModelSelection, EnvironmentId } from "@t3tools/contracts";
+import type { ModelSelection, EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
 import { useState } from "react";
-export function useSlackModel(
+export function useBotReviewModel(
   environmentId: EnvironmentId,
   busy: boolean,
   initial?: ModelSelection,
   onInstanceChange?: () => void,
+  pinned?: ProviderInstanceId,
 ) {
   const providers =
     useAtomValue(serverEnvironment.providersValueAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS;
@@ -21,6 +22,7 @@ export function useSlackModel(
   const entries = providerInstanceEntriesFor(providers, settings, null).filter(
     (entry) =>
       entry.driverKind === "codex" &&
+      (!pinned || pinned === entry.instanceId) &&
       readCodexSetupMode(settings.providerInstances[entry.instanceId]?.config) === "existing",
   );
   const [selection, setSelection] = useState<ModelSelection | null>(initial ?? null);

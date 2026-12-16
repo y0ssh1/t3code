@@ -86,6 +86,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.serverPrepareTriage]: AuthOrchestrationOperateScope,
   [WS_METHODS.botsSlackAppChange]: AuthProvidersManageScope,
   [WS_METHODS.botsSlackAppStatus]: AuthProvidersManageScope,
+  [WS_METHODS.botsWatchChange]: AuthOrchestrationOperateScope,
   [WS_METHODS.botsChange]: AuthOrchestrationOperateScope,
   [WS_METHODS.botsOpen]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksUpsert]: AuthOrchestrationOperateScope,
