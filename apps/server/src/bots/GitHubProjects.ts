@@ -2,6 +2,7 @@ import {
   BotError,
   BotIssue,
   type BoardItemDetail,
+  type BoardMatches,
   type BoardItemInput,
   type BoardStatusChange,
   type BotProject,
@@ -20,6 +21,7 @@ import * as Schema from "effect/Schema";
 
 import * as ProcessRunner from "../processRunner.ts";
 import { boardPreview } from "./BoardPreview.ts";
+import * as Views from "./GitHubProjectViews.ts";
 
 const projectQuery = (owner: "organization" | "user") => `
   query PersonalProject($login: String!, $number: Int!, $after: String, $first: Int!, $preview: Boolean!) {
@@ -38,6 +40,18 @@ const projectQuery = (owner: "organization" | "user") => `
             status: fieldValueByName(name: "Status") { ... on ProjectV2ItemFieldSingleSelectValue { name } }
             candidate: fieldValueByName(name: "担当候補") { ... on ProjectV2ItemFieldTextValue { text } }
             epic: fieldValueByName(name: "Epic") @include(if: $preview) { ... on ProjectV2ItemFieldSingleSelectValue { name } }
+            fieldValues(first: 50) @include(if: $preview) {
+              nodes {
+                ... on ProjectV2ItemFieldDateValue { date field { ... on ProjectV2FieldCommon { name } } }
+                ... on ProjectV2ItemFieldTextValue { text field { ... on ProjectV2FieldCommon { name } } }
+                ... on ProjectV2ItemFieldNumberValue { number field { ... on ProjectV2FieldCommon { name } } }
+                ... on ProjectV2ItemFieldSingleSelectValue { name field { ... on ProjectV2FieldCommon { name } } }
+                ... on ProjectV2ItemFieldMultiSelectValue { options { name } field { ... on ProjectV2FieldCommon { name } } }
+                ... on ProjectV2ItemFieldIterationValue { title field { ... on ProjectV2FieldCommon { name } } }
+                ... on ProjectV2ItemFieldPullRequestValue { pullRequests(first: 10) { nodes { number } } }
+                ... on ProjectV2ItemFieldReviewerValue { reviewers(first: 10) { nodes { ... on User { login } ... on Team { slug } } } }
+              }
+            }
             content {
               __typename
               ... on DraftIssue {
@@ -50,7 +64,12 @@ const projectQuery = (owner: "organization" | "user") => `
                 body @include(if: $preview)
                 assignees(first: 10) @include(if: $preview) { nodes { login } }
                 comments(first: 1) @include(if: $preview) { totalCount }
-                parent { number repository { nameWithOwner } }
+                createdAt @include(if: $preview)
+                closedAt @include(if: $preview)
+                labels(first: 20) @include(if: $preview) { nodes { name } }
+                milestone @include(if: $preview) { title }
+                subIssuesSummary @include(if: $preview) { completed total }
+                parent { number title @include(if: $preview) repository { nameWithOwner } }
               }
             }
           }
@@ -100,6 +119,7 @@ const Page = Schema.Struct({
           epic: Schema.optionalKey(
             Schema.NullOr(Schema.Struct({ name: Schema.NullishOr(Schema.String) })),
           ),
+          fieldValues: Views.fieldValues,
           content: Schema.NullOr(
             Schema.Union([
               Schema.Struct({
@@ -110,7 +130,10 @@ const Page = Schema.Struct({
                 title: Schema.String,
                 closed: Schema.Boolean,
                 updatedAt: Schema.String,
-                parent: Schema.NullOr(Schema.Struct(issueRef)),
+                ...Views.issueFields,
+                parent: Schema.NullOr(
+                  Schema.Struct({ ...issueRef, title: Schema.optionalKey(Schema.String) }),
+                ),
               }),
               Schema.Struct({
                 __typename: Schema.Literal("DraftIssue"),
@@ -252,6 +275,7 @@ export class GitHubProjects extends Context.Service<
   GitHubProjects,
   {
     readonly read: (url: string, scheduled?: boolean) => Effect.Effect<BotProject, BotError>;
+    readonly match: (url: string, filter: string) => Effect.Effect<BoardMatches, BotError>;
     readonly observe: (url: string) => Stream.Stream<BotProject, BotError>;
     readonly detail: (
       url: string,
@@ -278,6 +302,48 @@ const make = Effect.gen(function* () {
       .pipe(Effect.mapError(BotError.wrap(reason)));
     if (response.code !== 0) return yield* new BotError({ reason });
     return response;
+  });
+  const views = Effect.fn("GitHubProjects.views")(function* (url: string) {
+    const [, kind, login, , number] = new URL(url).pathname.split("/");
+    const stdin = yield* encodeGraphQL({
+      query: Views.catalogQuery(kind === "orgs" ? "organization" : "user"),
+      variables: { login, number: Number(number) },
+    }).pipe(Effect.mapError(BotError.wrap("configuration")));
+    const response = yield* request(stdin, "access");
+    return Views.catalog(
+      yield* Views.decodeViews(response.stdout).pipe(Effect.mapError(BotError.wrap("access"))),
+    );
+  });
+  const match = Effect.fn("GitHubProjects.match")(function* (url: string, filter: string) {
+    const [, kind, login, , number] = new URL(url).pathname.split("/");
+    const query = Views.filterQuery(kind === "orgs" ? "organization" : "user");
+    const ids = new Set<string>();
+    let after: string | null = null;
+    let projectId = "";
+    for (let page = 0; page < 5; page++) {
+      const stdin: string = yield* encodeGraphQL({
+        query,
+        variables: { login, number: Number(number), filter, after },
+      }).pipe(Effect.mapError(BotError.wrap("configuration")));
+      const response = yield* request(stdin, "access");
+      const {
+        data: {
+          owner: { projectV2 },
+        },
+      } = yield* Views.decodeMatches(response.stdout).pipe(
+        Effect.mapError(BotError.wrap("access")),
+      );
+      if (projectId && projectV2.id !== projectId)
+        return yield* new BotError({ reason: "conflict" });
+      projectId = projectV2.id;
+      for (const item of projectV2.items.nodes) if (item && !item.isArchived) ids.add(item.id);
+      const pageInfo = projectV2.items.pageInfo;
+      if (!pageInfo.hasNextPage) return { ids: [...ids], truncated: false };
+      if (!pageInfo.endCursor || pageInfo.endCursor === after)
+        return yield* new BotError({ reason: "access" });
+      after = pageInfo.endCursor;
+    }
+    return { ids: [...ids], truncated: true };
   });
   const detail = Effect.fn("GitHubProjects.detail")(function* (url: string, input: BoardItemInput) {
     const [, kind, login, , number] = new URL(url).pathname.split("/");
@@ -369,6 +435,10 @@ const make = Effect.gen(function* () {
             ? {
                 preview: {
                   ...boardPreview(content.body ?? ""),
+                  values: Views.itemValues(
+                    row.fieldValues,
+                    content.__typename === "Issue" ? content : null,
+                  ),
                   epic: row.epic?.name ?? null,
                   assignees:
                     content.assignees?.nodes.flatMap((account) =>
@@ -410,7 +480,9 @@ const make = Effect.gen(function* () {
       const lock = yield* Semaphore.make(1);
       const latest = yield* SubscriptionRef.make<BotProject | null>(null);
       let fetched = -Infinity;
-      const publish = Effect.fn("GitHubProjects.publish")(function* (snapshot: BotProject) {
+      let catalog: BotProject["catalog"];
+      const publish = Effect.fn("GitHubProjects.publish")(function* (data: BotProject) {
+        const snapshot = catalog === undefined ? data : { ...data, catalog };
         fetched = yield* Clock.currentTimeMillis;
         if (!Equal.equals(yield* SubscriptionRef.get(latest), snapshot))
           yield* SubscriptionRef.set(latest, snapshot);
@@ -425,7 +497,13 @@ const make = Effect.gen(function* () {
         const current = yield* SubscriptionRef.get(latest);
         if (scheduled && current && (yield* Clock.currentTimeMillis) - fetched < 45_000)
           return current;
-        return yield* publish((yield* load(url, includePreview)).snapshot);
+        if (!viewing) return yield* publish((yield* load(url, includePreview)).snapshot);
+        const [items, config] = yield* Effect.all(
+          [load(url, true), views(url).pipe(Effect.orElseSucceed(() => null))],
+          { concurrency: 2 },
+        );
+        catalog = config?.id === items.projectId ? config.catalog : null;
+        return yield* publish(items.snapshot);
       }, lock.withPermit);
       const setStatus = Effect.fn("GitHubProjects.update")(function* (input: BoardStatusChange) {
         // Resolve GitHub node IDs on this server. A stale drag must not overwrite a coworker's move.
@@ -474,6 +552,7 @@ const make = Effect.gen(function* () {
   });
   return GitHubProjects.of({
     detail,
+    match,
     read: Effect.fn("GitHubProjects.read")(function* (url, scheduled) {
       return yield* (yield* RcMap.get(channels, url.toLowerCase())).read(!!scheduled);
     }, Effect.scoped),

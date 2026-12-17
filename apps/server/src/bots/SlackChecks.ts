@@ -311,7 +311,7 @@ const collectChannels = Effect.fn("SlackChecks.collectChannels")(function* (
       const { id, page, through } = window;
       const since = {
         identity: state.identity,
-        since: state.since,
+        since: window.since ?? state.since,
         alerts: state.alerts,
         through,
         seen: seen.get(id)!,
@@ -332,7 +332,12 @@ const collectChannels = Effect.fn("SlackChecks.collectChannels")(function* (
           () => run(false),
         ),
         Effect.map(({ window: next, candidates }) => ({
-          window: { id, through: next.through, ...(next.page ? { page: next.page } : {}) },
+          window: {
+            id,
+            ...(window.since !== undefined ? { since: window.since } : {}),
+            through: next.through,
+            ...(next.page ? { page: next.page } : {}),
+          },
           seen: next.seen,
           candidates,
         })),

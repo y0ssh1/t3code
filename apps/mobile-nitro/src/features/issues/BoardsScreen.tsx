@@ -7,6 +7,7 @@ import {
   resolveBoardFinding,
   type BoardFinding,
 } from "@t3tools/client-runtime/state/boards";
+import { boardViews, githubViewUrl } from "@t3tools/shared/boardViews";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
   botIssueUrl,
@@ -31,7 +32,7 @@ import { commandError, forgeEnvironmentsAtom, formatQueryError } from "../../sta
 import { appAtomRegistry } from "../../state/registry.ts";
 import { serverEnvironment } from "../../state/server.ts";
 import { Button } from "../../ui/Button.tsx";
-import { ButtonChip } from "../../ui/MenuChips.tsx";
+import { ButtonChip, ChipRow } from "../../ui/MenuChips.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useTheme } from "../../ui/theme.ts";
@@ -125,12 +126,22 @@ function Cards({ environmentId, board, directory, selector }: Scope & { selector
     board.botIds.length ? serverEnvironment.botWatches({ environmentId, input }) : idle,
   );
   const [search, setSearch] = useState("");
-  const [timeline, setTimeline] = useState(false);
+  const [viewId, setViewId] = useState<string>();
   const [attention, setAttention] = useState(false);
   const [limit, setLimit] = useState(30);
   const [selected, setSelected] = useState<string>();
   const project = AsyncResult.getOrElse(query, () => null);
-  const { rows, more } = boardList(
+  const views = boardViews(project, board);
+  const view = views.find((v) => v.id === viewId) ?? views[0];
+  const timeline = view ? view.layout === "roadmap" : viewId === "timeline";
+  const matches = useAtomValue(
+    view?.filter
+      ? serverEnvironment.boardMatches({ environmentId, input: { ...input, filter: view.filter } })
+      : idle,
+  );
+  const matched = AsyncResult.getOrElse(matches, () => null);
+  const loading = !project || (!!view?.filter && !matched);
+  const { rows, more, groupBy, total } = boardList(
     project,
     board,
     AsyncResult.getOrElse(watches, () => []),
@@ -138,6 +149,8 @@ function Cards({ environmentId, board, directory, selector }: Scope & { selector
     attention,
     limit,
     timeline,
+    view,
+    matched,
   );
   const members = directory.bots.filter((b) => !b.archived && board.botIds.includes(b.id));
   return (
@@ -154,10 +167,16 @@ function Cards({ environmentId, board, directory, selector }: Scope & { selector
           <Text fontSize={21} fontWeight="semibold" color={theme.foreground} layout={{ flex: 1 }}>
             {board.name}
           </Text>
-          <Button
-            label={m(msg("Refresh"))}
-            onPress={refresh}
-            disabled={!project && query.waiting}
+          <ButtonChip
+            large
+            chip={{
+              id: "refresh",
+              label: m(msg("Refresh")),
+              icon: "arrow.clockwise",
+              onPress: () => {
+                if (project || !query.waiting) refresh();
+              },
+            }}
           />
         </View>
         {members.length > 0 && (
@@ -166,18 +185,41 @@ function Cards({ environmentId, board, directory, selector }: Scope & { selector
           </Text>
         )}
       </View>
-      <FilterChips
-        large
-        options={[
-          { value: "status", label: m(msg("Status")) },
-          { value: "timeline", label: m(msg("Timeline")) },
-        ]}
-        selected={timeline ? "timeline" : "status"}
-        onSelect={(value) => {
-          setTimeline(value === "timeline");
-          setLimit(30);
-        }}
-      />
+      <ChipRow inset={0} activeIndex={view ? views.indexOf(view) : timeline ? 1 : 0} large>
+        {(views.length
+          ? views
+          : [
+              { id: "status", name: m(msg("Status")), layout: "board" },
+              { id: "timeline", name: m(msg("Timeline")), layout: "roadmap" },
+            ]
+        ).map((entry) => (
+          <ButtonChip
+            key={entry.id}
+            large
+            chip={{
+              id: entry.id,
+              label: entry.name,
+              active: entry.id === (view?.id ?? (timeline ? "timeline" : "status")),
+              icon:
+                entry.layout === "roadmap"
+                  ? "calendar.badge.clock"
+                  : entry.layout === "table"
+                    ? "list.number"
+                    : "square.split.2x1",
+              onPress: () => {
+                setViewId(entry.id);
+                setSelected(undefined);
+                setLimit(30);
+              },
+            }}
+          />
+        ))}
+      </ChipRow>
+      {view && !loading && (
+        <Text fontSize={14} color={theme.secondary} numberOfLines={2}>
+          {[view.name, total, view.filter].filter((s) => s !== "").join(" · ")}
+        </Text>
+      )}
       <View key="filters" layout={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
         <View
           layout={{ flex: 1, paddingLeft: 12, paddingRight: 12 }}
@@ -190,10 +232,11 @@ function Cards({ environmentId, board, directory, selector }: Scope & { selector
               setSearch(change.text);
               setLimit(30);
             }}
-            layout={{ height: 44 }}
+            layout={{ height: 48 }}
           />
         </View>
         <ButtonChip
+          large
           chip={{
             id: "attention",
             label: m(msg("Needs attention")),
@@ -211,117 +254,161 @@ function Cards({ environmentId, board, directory, selector }: Scope & { selector
           {formatQueryError(watches.cause, m)}
         </Text>
       )}
-      {query._tag === "Failure" || !project || !rows.length ? (
+      {query._tag === "Failure" || matches._tag === "Failure" || loading || !rows.length ? (
         <Text fontSize={15} color={theme.secondary}>
           {query._tag === "Failure"
             ? formatQueryError(query.cause, m)
-            : !project
-              ? m(msg("Loading…"))
-              : m(msg("No matching items."))}
+            : matches._tag === "Failure"
+              ? formatQueryError(matches.cause, m)
+              : loading
+                ? m(msg("Loading…"))
+                : m(msg("No matching items."))}
         </Text>
       ) : null}
-      {project?.truncated && (
+      {(project?.truncated || matched?.truncated) && (
         <Text fontSize={14} color={theme.secondary}>
           {m(msg("Showing the first 500 project items."))}
         </Text>
       )}
       {project &&
-        rows.map(({ item, entries, heading, group, assignees, progress, needsAttention }) => {
-          const { issue, preview } = item;
-          const expanded = item.id === selected;
-          const details = [
-            item.start && m(msg`Start ${{ date: item.start }}`),
-            item.target && m(msg`Review ${{ date: item.target }}`),
-            assignees,
-            item.candidate && m(msg`Candidate ${{ name: item.candidate }}`),
-            progress && m(msg`Checklist ${{ progress }}`),
-            preview?.comments ? m(msg`Comments ${{ count: preview.comments }}`) : null,
-            needsAttention ? m(msg("Needs attention")) : null,
-          ]
-            .filter(Boolean)
-            .join(" · ");
-          return (
-            <View key={item.id} layout={{ gap: 8 }}>
-              {heading && (
-                <Text fontSize={17} fontWeight="semibold" color={theme.foreground}>
-                  {timeline
-                    ? "●  " + (group ?? m(msg("Unscheduled")))
-                    : (group ?? m(msg("No status")))}
-                </Text>
-              )}
-              <View layout={{ flexDirection: "row", gap: 12 }}>
-                {timeline && (
-                  <View layout={{ width: 2, marginLeft: 4 }} style={{ background: theme.border }} />
+        rows.map(
+          ({ item, entries, heading, group, fields, assignees, progress, needsAttention }) => {
+            const { issue, preview } = item;
+            const key = JSON.stringify([group, item.id]);
+            const expanded = key === selected;
+            const full = expanded || !view;
+            const showPreview = full || !fields.length;
+            const details = [
+              (full || (timeline && !view?.startField) || view?.fields.includes("Start")) &&
+                item.start &&
+                m(msg`Start ${{ date: item.start }}`),
+              (full || (timeline && !view?.endField) || view?.fields.includes("Target")) &&
+                item.target &&
+                m(msg`Review ${{ date: item.target }}`),
+              assignees,
+              (full || view?.fields.includes("担当候補")) &&
+                item.candidate &&
+                m(msg`Candidate ${{ name: item.candidate }}`),
+              full && progress && m(msg`Checklist ${{ progress }}`),
+              full && preview?.comments ? m(msg`Comments ${{ count: preview.comments }}`) : null,
+              needsAttention ? m(msg("Needs attention")) : null,
+            ]
+              .filter(Boolean)
+              .join(" · ");
+            return (
+              <View key={key} layout={{ gap: 8 }}>
+                {heading && (
+                  <Text fontSize={17} fontWeight="semibold" color={theme.foreground}>
+                    {(timeline ? "●  " : "") +
+                      (group ??
+                        (groupBy && groupBy !== "Status"
+                          ? m(msg`No ${{ field: groupBy }}`)
+                          : timeline
+                            ? m(msg("Unscheduled"))
+                            : m(msg("No status"))))}
+                  </Text>
                 )}
-                <View
-                  layout={{ flex: 1 }}
-                  style={{ background: theme.groupedCard, cornerRadius: 16 }}
-                >
-                  <Pressable
-                    onPress={() => setSelected(expanded ? undefined : item.id)}
-                    layout={{ gap: 6, padding: 16 }}
-                  >
-                    <Text fontSize={13} color={theme.secondary} numberOfLines={0}>
-                      {[
-                        issue ? `${issue.repository}#${issue.number}` : m(msg("Draft")),
-                        timeline && (item.status ?? m(msg("No status"))),
-                        preview?.epic,
-                        issue?.closed && m(msg("Closed")),
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </Text>
-                    <Text
-                      fontSize={16}
-                      fontWeight="medium"
-                      color={theme.foreground}
-                      numberOfLines={0}
-                    >
-                      {item.title}
-                    </Text>
-                    {!!preview?.summary && (
-                      <Text fontSize={14} color={theme.foreground} numberOfLines={expanded ? 0 : 2}>
-                        {preview.summary}
-                      </Text>
-                    )}
-                    {!!preview?.nextTask && (
-                      <Text
-                        fontSize={14}
-                        fontWeight="medium"
-                        color={theme.foreground}
-                        numberOfLines={expanded ? 0 : 2}
-                      >
-                        {m(msg("Next task")) + " · " + preview.nextTask}
-                      </Text>
-                    )}
-                    {!!details && (
-                      <Text fontSize={14} color={theme.secondary} numberOfLines={0}>
-                        {details}
-                      </Text>
-                    )}
-                  </Pressable>
-                  {expanded && (
-                    <Detail
-                      key={item.status ?? ""}
-                      environmentId={environmentId}
-                      board={board}
-                      directory={directory}
-                      item={item}
-                      project={project}
-                      findings={entries}
-                      onMove={() => setSelected(undefined)}
+                <View layout={{ flexDirection: "row", gap: 12 }}>
+                  {timeline && (
+                    <View
+                      layout={{ width: 2, marginLeft: 4 }}
+                      style={{ background: theme.border }}
                     />
                   )}
+                  <View
+                    layout={{ flex: 1 }}
+                    style={{ background: theme.groupedCard, cornerRadius: 16 }}
+                  >
+                    <Pressable
+                      onPress={() => setSelected(expanded ? undefined : key)}
+                      layout={{ gap: 6, padding: 16 }}
+                    >
+                      <Text fontSize={13} color={theme.secondary} numberOfLines={0}>
+                        {[
+                          issue ? `${issue.repository}#${issue.number}` : m(msg("Draft")),
+                          groupBy !== "Status" && (item.status ?? m(msg("No status"))),
+                          groupBy !== "Epic" && preview?.epic,
+                          issue?.closed && m(msg("Closed")),
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </Text>
+                      <Text
+                        fontSize={16}
+                        fontWeight="medium"
+                        color={theme.foreground}
+                        numberOfLines={0}
+                      >
+                        {item.title}
+                      </Text>
+                      {(full ? fields : fields.slice(0, 2)).map(({ name, value }) => (
+                        <View key={name} layout={{ flexDirection: "row", gap: 8 }}>
+                          <Text
+                            fontSize={14}
+                            color={theme.secondary}
+                            numberOfLines={expanded ? 0 : 2}
+                            layout={{ width: 92 }}
+                          >
+                            {name}
+                          </Text>
+                          <Text
+                            fontSize={14}
+                            color={theme.foreground}
+                            numberOfLines={expanded ? 0 : 2}
+                            layout={{ flex: 1 }}
+                          >
+                            {value}
+                          </Text>
+                        </View>
+                      ))}
+                      {showPreview && !!preview?.summary && (
+                        <Text
+                          fontSize={14}
+                          color={theme.foreground}
+                          numberOfLines={expanded ? 0 : 2}
+                        >
+                          {preview.summary}
+                        </Text>
+                      )}
+                      {showPreview && !!preview?.nextTask && (
+                        <Text
+                          fontSize={14}
+                          fontWeight="medium"
+                          color={theme.foreground}
+                          numberOfLines={expanded ? 0 : 2}
+                        >
+                          {m(msg("Next task")) + " · " + preview.nextTask}
+                        </Text>
+                      )}
+                      {!!details && (
+                        <Text fontSize={14} color={theme.secondary} numberOfLines={0}>
+                          {details}
+                        </Text>
+                      )}
+                    </Pressable>
+                    {expanded && (
+                      <Detail
+                        key={item.status ?? ""}
+                        environmentId={environmentId}
+                        board={board}
+                        directory={directory}
+                        item={item}
+                        project={project}
+                        findings={entries}
+                        onMove={() => setSelected(undefined)}
+                      />
+                    )}
+                  </View>
                 </View>
               </View>
-            </View>
-          );
-        })}
+            );
+          },
+        )}
       {more && <Button label={m(msg("Show more"))} onPress={() => setLimit(limit + 30)} />}
       <Button
         tone="text"
         label={m(msg("Open project in GitHub"))}
-        onPress={() => openUrl(board.githubProject)}
+        onPress={() => openUrl(githubViewUrl(board, view?.id))}
       />
     </ScrollPage>
   );

@@ -9,10 +9,20 @@ import {
   type BotInsight,
   type BotProject,
   type BotProjectItem,
+  type BoardViewSpec,
+  type BoardField,
+  type BoardMatches,
+  type BoardZoom,
   type BotWatchStatus,
   type BotWatchConfig,
   type ProjectBoard,
 } from "@t3tools/contracts";
+import {
+  boardFields,
+  boardGroups,
+  boardValues,
+  projectViewItems,
+} from "@t3tools/shared/boardViews";
 import * as DateTime from "effect/DateTime";
 
 export function boardIssueKey(issue: BotIssue): ThreadIssueKey {
@@ -91,20 +101,17 @@ export function boardFindings(board: ProjectBoard, watches: readonly BotWatchSta
 }
 
 export type BoardFilter = "all" | "open" | "attention";
-export type BoardColumn = { status: string | null; color: string; items: BotProjectItem[] };
 
-export function boardColumns(
-  project: BotProject,
+function filterBoardItems(
+  items: readonly BotProjectItem[],
   findings: ReturnType<typeof boardFindings>,
   search: string,
   filter: BoardFilter,
   epic?: string,
 ) {
-  const columns = new Map<string | null, BoardColumn>();
-  for (const { name, color } of project.statuses ?? [])
-    columns.set(name, { status: name, color, items: [] });
+  const result: BotProjectItem[] = [];
   const terms = search.trim().normalize("NFKC").toLowerCase().split(/\s+/).filter(Boolean);
-  for (const item of project.items) {
+  for (const item of items) {
     const { issue, status } = item;
     if (epic && item.preview?.epic !== epic) continue;
     if (filter === "open" && issue?.closed) continue;
@@ -121,6 +128,7 @@ export function boardColumns(
         item.preview?.summary,
         item.preview?.nextTask,
         item.preview?.epic,
+        ...Object.values(item.preview?.values ?? {}).flat(),
         status,
         item.start,
         item.target,
@@ -131,11 +139,52 @@ export function boardColumns(
         .toLowerCase();
       if (!terms.every((term) => text.includes(term))) continue;
     }
-    const column = columns.get(status) ?? { status, color: "GRAY", items: [] };
-    column.items.push(item);
-    columns.set(status, column);
+    result.push(item);
   }
-  return [...columns.values()];
+  return result;
+}
+
+export function boardViewItems(
+  project: BotProject,
+  view: BoardViewSpec,
+  matches: BoardMatches | null,
+  findings: ReturnType<typeof boardFindings>,
+  search = "",
+  filter: BoardFilter = "all",
+  epic?: string,
+) {
+  const items = projectViewItems(project, view, matches);
+  if (!search.trim() && filter === "all" && !epic) return items;
+  return filterBoardItems(items, findings, search, filter, epic);
+}
+
+export function boardDateFields(view: BoardViewSpec, fields: readonly BoardField[]) {
+  const dates = fields.filter((f) => f.dataType === "DATE" || f.dataType === "ITERATION");
+  const pick = (
+    name: string | null | undefined,
+    standard: string,
+    defaultField: BoardField | undefined,
+  ) =>
+    name === undefined
+      ? (dates.find((d) => d.name === standard) ?? defaultField)
+      : dates.find((d) => d.name === name);
+  const start = pick(view.startField, "Start", dates.length > 1 ? dates[0] : undefined);
+  const end = pick(
+    view.endField,
+    "Target",
+    dates.find((d) => d !== start),
+  );
+  return { dates, start, end };
+}
+
+export function boardDate(item: BotProjectItem, field: BoardField | undefined, end: boolean) {
+  if (!field) return null;
+  const value = boardValues(item, field.name)[0];
+  if (!value) return null;
+  if (field.dataType !== "ITERATION") return boardDay(value);
+  const iteration = field.iterations?.find((it) => it.title === value);
+  const day = boardDay(iteration?.startDate ?? null);
+  return iteration && day !== null ? day + (end ? iteration.duration - 1 : 0) : null;
 }
 
 const DAY_MS = 86_400_000;
@@ -172,50 +221,54 @@ export function boardSchedule(items: readonly BotProjectItem[]) {
     );
 }
 
-export type BoardTimeScale = "days" | "weeks" | "all";
 export function boardTimeWindow(
-  rows: ReturnType<typeof boardSchedule>,
+  rows: readonly { from: number | null; to: number | null }[],
   today: number,
-  scale: BoardTimeScale,
-  offset: number,
+  zoom: typeof BoardZoom.Type,
+  anchor?: number,
 ) {
   const monday = (day: number) => day - ((((day + 3) % 7) + 7) % 7);
   const scheduled = rows.filter((r) => r.from !== null && r.to !== null);
-  const first = scheduled[0]?.from ?? today;
-  const last = Math.max(first, ...scheduled.map((r) => r.to ?? first));
-  const focus = Math.max(first, Math.min(today, last));
-  const anchor = focus + offset;
-  let start = monday(anchor) - 14;
-  let step = 7;
-  let count = 8;
-  if (scale === "days") {
-    start = anchor - 5;
-    step = 1;
-    count = 14;
-  } else if (scale === "all") {
-    if (last - first > 77) {
-      const month = (day: number) => {
-        const d = boardCalendarDate(day);
-        return d.getUTCFullYear() * 12 + d.getUTCMonth();
-      };
-      const startMonth = month(first);
-      const months = month(last) - startMonth + 1;
-      const stride = Math.ceil(months / 18);
-      const monthStart = (n: number) => Date.UTC(Math.floor(n / 12), n % 12, 1) / DAY_MS;
-      return {
-        start: monthStart(startMonth),
-        end: monthStart(startMonth + months),
-        focus,
-        ticks: Array.from({ length: Math.ceil(months / stride) }, (_, i) =>
-          monthStart(startMonth + i * stride),
-        ),
-      };
-    }
-    start = monday(first);
-    count = Math.max(2, Math.ceil((last - start + 1) / step));
-  }
-  const end = start + count * step;
-  return { start, end, focus, ticks: Array.from({ length: count }, (_, i) => start + i * step) };
+  const first = scheduled.length ? Math.min(...scheduled.map((r) => r.from!)) : today;
+  const last = scheduled.length ? Math.max(...scheduled.map((r) => r.to!)) : today;
+  const focus = anchor ?? Math.max(first, Math.min(today, last));
+  const [period, span] = zoom === "year" ? [365, 730] : zoom === "quarter" ? [91, 365] : [30, 180];
+  const fit = zoom === "all";
+  const monthly = zoom === "year" || (fit && last - first > 77);
+  const step = zoom === "month" ? 1 : 7;
+  const start = fit
+    ? monday(first)
+    : monday(Math.max(focus - span, Math.min(focus - period, first - 14)));
+  const end = fit
+    ? Math.max(start + 14, monday(last) + 7)
+    : monday(Math.min(focus + span, Math.max(focus + period, last + 14))) + 7;
+  const month = (day: number) => {
+    const date = boardCalendarDate(day);
+    return date.getUTCFullYear() * 12 + date.getUTCMonth();
+  };
+  const monthStart = (n: number) => {
+    const date = boardCalendarDate(0);
+    date.setUTCFullYear(Math.floor(n / 12), n % 12, 1);
+    return date.getTime() / DAY_MS;
+  };
+  const firstMonth = month(fit && monthly ? first : start);
+  const count = month(fit && monthly ? last : end - 1) - firstMonth + 1;
+  const stride = fit ? Math.ceil(count / 18) : 1;
+  const months = Array.from({ length: Math.ceil(count / stride) }, (_, i) =>
+    monthStart(firstMonth + i * stride),
+  );
+  const ticks = monthly
+    ? months
+    : Array.from({ length: Math.ceil((end - start) / step) }, (_, i) => start + i * step);
+  return {
+    start: fit && monthly ? monthStart(firstMonth) : start,
+    end: fit && monthly ? monthStart(firstMonth + count) : end,
+    focus,
+    months,
+    ticks,
+    monthly,
+    step,
+  };
 }
 
 export function boardCommentExcerpt(body: string) {
@@ -234,20 +287,53 @@ export function boardList(
   attention: boolean,
   limit: number,
   timeline = false,
+  view?: BoardViewSpec,
+  matches: BoardMatches | null = null,
 ) {
   const findings = boardFindings(board, watches ?? []);
-  const items = project
-    ? boardColumns(project, findings, search, attention ? "attention" : "all").flatMap(
-        (c) => c.items,
-      )
-    : [];
-  const ordered = timeline
-    ? boardSchedule(items).map(({ item, from }) => ({
-        item,
-        group: from === null ? null : boardCalendarDate(from).toISOString().slice(0, 10),
-      }))
-    : items.map((item) => ({ item, group: item.status }));
+  const items =
+    project && view
+      ? boardViewItems(project, view, matches, findings, search, attention ? "attention" : "all")
+      : project
+        ? filterBoardItems(project.items, findings, search, attention ? "attention" : "all")
+        : [];
+  const groupBy = view
+    ? view.layout === "board"
+      ? (view.columns ?? "Status")
+      : view.groupBy
+    : timeline
+      ? null
+      : "Status";
+  const fields = project ? boardFields(project) : [];
+  const calendar = timeline && view ? boardDateFields(view, fields) : null;
+  const extra = new Set(view?.fields);
+  if (calendar?.start) extra.add(calendar.start.name);
+  if (calendar?.end) extra.add(calendar.end.name);
+  for (const name of [
+    "Title",
+    "Status",
+    "Start",
+    "Target",
+    "Assignees",
+    "担当候補",
+    "Epic",
+    "Repository",
+    groupBy,
+  ]) {
+    if (name) extra.delete(name);
+  }
+  const ordered =
+    !view && timeline
+      ? boardSchedule(items).map(({ item, from }) => ({
+          item,
+          group: from === null ? null : boardCalendarDate(from).toISOString().slice(0, 10),
+        }))
+      : boardGroups(items, fields, groupBy).flatMap((group) =>
+          group.items.map((item) => ({ item, group: group.name })),
+        );
   return {
+    groupBy,
+    total: items.length,
     more: ordered.length > limit,
     rows: ordered.slice(0, limit).map(({ item, group }, index) => {
       const entries = item.issue ? (findings.get(botIssueUrl(item.issue)) ?? []) : [];
@@ -255,9 +341,13 @@ export function boardList(
         item,
         entries,
         group,
+        fields: Array.from(extra).flatMap((name) => {
+          const values = boardValues(item, name);
+          return values.length ? [{ name, value: values.join(", ") }] : [];
+        }),
         assignees: item.preview?.assignees.map((a) => "@" + a).join(", "),
         progress: item.preview?.total ? item.preview.completed + "/" + item.preview.total : null,
-        heading: index === 0 || ordered[index - 1]?.group !== group,
+        heading: (!view || !!groupBy) && (index === 0 || ordered[index - 1]?.group !== group),
         needsAttention: entries.some(({ alert }) => !alert.done),
       };
     }),

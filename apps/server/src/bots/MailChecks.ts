@@ -101,11 +101,9 @@ export function allowedAccounts(profile: Profile, config: BotWatchConfig) {
   return (
     (!pinned || pinned === config.modelSelection.instanceId) &&
     (config.kind === "project"
-      ? (!config.includeSlack || !!profile.slack) &&
-        (!profile.slack ||
-          (!config.accounts.length &&
-            profile.slack.modelSelection.instanceId === config.modelSelection.instanceId))
-      : !profile.slack && !!profile.gmail) &&
+      ? !config.includeSlack ||
+        profile.slack?.modelSelection.instanceId === config.modelSelection.instanceId
+      : !!profile.gmail) &&
     ((config.kind === "project" && !profile.gmail) ||
       config.accounts.every((address) => addresses.includes(address)))
   );

@@ -253,6 +253,66 @@ describe("GitHub Project checks", () => {
               status: status ? { name: status } : null,
             });
             const result = () => {
+              if (request.includes("query PersonalBoardViews")) {
+                const empty = { nodes: [] };
+                return {
+                  owner: {
+                    projectV2: {
+                      id: "prj",
+                      fields: {
+                        totalCount: 1,
+                        nodes: [{ name: "Epic", dataType: "SINGLE_SELECT", options: [option] }],
+                      },
+                      views: {
+                        totalCount: 1,
+                        nodes: [
+                          {
+                            number: 7,
+                            name: "Roadmap",
+                            layout: "ROADMAP_LAYOUT",
+                            filter: " is:open no:parent-issue ",
+                            groupByFields: { nodes: [{ name: "Epic" }] },
+                            verticalGroupByFields: empty,
+                            configuration: {
+                              visibleFields: {
+                                nodes: [{ name: "Title" }, { name: "Next action" }],
+                              },
+                            },
+                            sortByFields: {
+                              nodes: [{ direction: "ASC", field: { name: "Start" } }],
+                            },
+                          },
+                        ],
+                      },
+                    },
+                  },
+                };
+              }
+              if (request.includes("query PersonalBoardMatches")) {
+                const { after, filter } = JSON.parse(request).variables;
+                assert.equal(filter, "is:open no:parent-issue");
+                assert.oneOf(after, [null, "cursor"]);
+                return {
+                  owner: {
+                    projectV2: {
+                      id: "prj",
+                      items: {
+                        nodes: after
+                          ? [
+                              { id: item.id, isArchived: false },
+                              { id: "other", isArchived: false },
+                            ]
+                          : [
+                              { id: item.id, isArchived: false },
+                              null,
+                              { id: "hidden", isArchived: true },
+                            ],
+                        pageInfo: { hasNextPage: !after, endCursor: after ? null : "cursor" },
+                      },
+                    },
+                  },
+                };
+              }
               if (request.includes("query PersonalBoardItem")) {
                 const variables = JSON.parse(request).variables;
                 return {
@@ -289,6 +349,12 @@ describe("GitHub Project checks", () => {
                           start: null,
                           target: null,
                           candidate: null,
+                          fieldValues: {
+                            nodes: [
+                              { field: { name: "Next action" }, text: "Check delivery" },
+                              { field: { name: "Points" }, number: 0 },
+                            ],
+                          },
                           content: {
                             __typename: "DraftIssue",
                             title: item.title,
@@ -327,6 +393,26 @@ describe("GitHub Project checks", () => {
         );
         yield* Deferred.await(ready);
         const initial = yield* github.read(url, true);
+        assert.deepEqual(initial.catalog?.views, [
+          {
+            id: "github-7",
+            layout: "roadmap",
+            name: "Roadmap",
+            groupBy: "Epic",
+            columns: null,
+            fields: ["Title", "Next action"],
+            filter: "is:open no:parent-issue",
+            sort: [{ field: "Start", direction: "ASC" }],
+          },
+        ]);
+        assert.deepEqual(yield* github.match(url, initial.catalog!.views[0]!.filter), {
+          ids: [item.id, "other"],
+          truncated: false,
+        });
+        assert.deepEqual(initial.items[0]?.preview?.values, {
+          "Next action": "Check delivery",
+          Points: 0,
+        });
         assert.equal(initial.items[0]?.preview?.nextTask, "Next step");
         assert.notProperty(initial.items[0]!, "body");
         assert.deepEqual(yield* github.detail(url, input), {

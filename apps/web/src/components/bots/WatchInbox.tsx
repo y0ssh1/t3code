@@ -30,6 +30,7 @@ import {
   CircleDotIcon,
   PauseIcon,
   PlayIcon,
+  PlusIcon,
   RadioIcon,
   RefreshCwIcon,
   Undo2Icon,
@@ -143,8 +144,15 @@ export function WatchInbox({
     return (
       <section className="flex flex-wrap items-center justify-between gap-3 border-y border-border/70 py-4">
         <div className="space-y-1 text-sm">
-          <h3 className="font-medium">
-            <T>Not watching</T>
+          <h3 className="flex items-center gap-2 font-medium">
+            {mailOnly ? (
+              <>
+                <MailIcon className="size-4" />
+                <T>Gmail</T>
+              </>
+            ) : (
+              <T>Not watching</T>
+            )}
           </h3>
           <p className="text-xs text-muted-foreground">
             {boardId ? (
@@ -158,13 +166,8 @@ export function WatchInbox({
         </div>
         <div className="flex flex-wrap gap-2">
           {!boardId && bot.gmail && (
-            <Button
-              size="sm"
-              variant={project ? "outline" : "default"}
-              disabled={busy}
-              onClick={() => choose("setup")}
-            >
-              <RadioIcon />
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => choose("setup")}>
+              <PlusIcon />
               <T>Watch Gmail</T>
             </Button>
           )}
@@ -238,6 +241,7 @@ export function WatchInbox({
       <div className="space-y-3 border-y border-border/70 py-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
+            {config.kind !== "project" && <MailIcon className="size-4" aria-label={gt`Gmail`} />}
             <Badge variant={paused || waiting ? "secondary" : issue ? "warning" : "success"}>
               {paused
                 ? gt`Paused`
@@ -303,7 +307,7 @@ export function WatchInbox({
                 <T>Slack</T>
               </span>
             )}
-            {!bot.slack && (
+            {(!bot.slack || !!config.accounts.length) && (
               <div className="flex flex-wrap items-center gap-x-1.5">
                 <MailIcon className="size-3.5 shrink-0" />
                 {config.accounts.join(" · ") || gt`No email selected`}

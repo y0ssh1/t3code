@@ -327,11 +327,63 @@ export const projectBoardUrl = (url: string) =>
     .replace(/(?:\/views\/\d+)?\/?$/, "");
 
 const BoardName = TrimmedNonEmptyString.check(Schema.isMaxLength(120));
+const FieldName = TrimmedNonEmptyString.check(Schema.isMaxLength(256));
+const LocalViewId = Schema.String.check(Schema.isPattern(/^local-[a-f0-9]{16}$/));
+export const BoardViewId = Schema.String.check(
+  Schema.isPattern(/^(?:github-[1-9]\d*|local-[a-f0-9]{16}|board|list|timeline)$/),
+);
+export const BoardLayout = Schema.Literals(["table", "board", "roadmap"]);
+export const BoardZoom = Schema.Literals(["month", "quarter", "year", "all"]);
+const BoardFilterText = Schema.String.check(Schema.isMaxLength(2048));
+export const BoardViewSpec = Schema.Struct({
+  id: BoardViewId,
+  name: BoardName,
+  layout: BoardLayout,
+  filter: BoardFilterText,
+  groupBy: Schema.NullOr(FieldName),
+  columns: Schema.NullOr(FieldName),
+  fields: Schema.Array(FieldName).check(Schema.isMaxLength(100)),
+  sort: Schema.Array(
+    Schema.Struct({
+      field: FieldName,
+      direction: Schema.Literals(["ASC", "DESC"]),
+    }),
+  ).check(Schema.isMaxLength(10)),
+  startField: Schema.optionalKey(Schema.NullOr(FieldName)),
+  endField: Schema.optionalKey(Schema.NullOr(FieldName)),
+  zoom: Schema.optionalKey(BoardZoom),
+  markers: Schema.optionalKey(Schema.Boolean),
+});
+export type BoardViewSpec = typeof BoardViewSpec.Type;
+const LocalView = Schema.Struct({ ...BoardViewSpec.fields, id: LocalViewId });
+export const BoardStatus = Schema.Struct({ name: Schema.String, color: Schema.String });
+export const BoardField = Schema.Struct({
+  name: Schema.String,
+  dataType: Schema.String,
+  options: Schema.optionalKey(Schema.Array(BoardStatus)),
+  iterations: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        title: Schema.String,
+        startDate: Schema.String,
+        duration: Schema.Int,
+      }),
+    ),
+  ),
+});
+export type BoardField = typeof BoardField.Type;
+export const BoardCatalog = Schema.Struct({
+  views: Schema.Array(BoardViewSpec),
+  fields: Schema.Array(BoardField),
+  truncated: Schema.Boolean,
+});
+export type BoardCatalog = typeof BoardCatalog.Type;
 export const ProjectBoard = Schema.Struct({
   id: Digest,
   name: BoardName,
   githubProject: GitHubProjectUrl,
   botIds: Schema.Array(BotId),
+  views: Schema.optionalKey(Schema.Array(LocalView).check(Schema.isMaxLength(50))),
   archived: Schema.optionalKey(Schema.Boolean),
 });
 export type ProjectBoard = typeof ProjectBoard.Type;
@@ -349,7 +401,31 @@ export const BoardDirectory = Schema.Struct({
 export type BoardDirectory = typeof BoardDirectory.Type;
 
 export const BoardRef = Schema.Struct({ boardId: Digest });
+export const BoardMatchInput = Schema.Struct({ ...BoardRef.fields, filter: BoardFilterText });
+export const BoardMatches = Schema.Struct({
+  ids: Schema.Array(Schema.String),
+  truncated: Schema.Boolean,
+});
+export type BoardMatches = typeof BoardMatches.Type;
 export const BoardChange = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("duplicateView"),
+    ...BoardRef.fields,
+    source: BoardName,
+    name: BoardName,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("saveView"),
+    ...BoardRef.fields,
+    view: LocalView,
+    previous: Schema.NullOr(Digest),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("deleteView"),
+    ...BoardRef.fields,
+    id: LocalViewId,
+    previous: Digest,
+  }),
   Schema.Struct({ type: Schema.Literal("add"), githubProject: GitHubProjectUrl }),
   Schema.Struct({ type: Schema.Literal("rename"), ...BoardRef.fields, name: BoardName }),
   Schema.Struct({ type: Schema.Literal("archive"), ...BoardRef.fields, archived: Schema.Boolean }),
@@ -458,6 +534,12 @@ export const BotChange = Schema.Union([
   Schema.Struct({ type: Schema.Literal("archive"), botId: BotId, archived: Schema.Boolean }),
   Schema.Struct({ type: Schema.Literal("notes"), botId: BotId, ...BotNotes }),
   Schema.Struct({ ...DriveChange, botId: BotId }),
+  Schema.Struct({
+    type: Schema.Literal("setSlack"),
+    botId: BotId,
+    previous: Schema.NullOr(SlackSource),
+    slack: Schema.NullOr(SlackSource),
+  }),
   Schema.Struct({ type: Schema.Literal("pauseSlack"), botId: BotId, paused: Schema.Boolean }),
   Schema.Struct({ type: Schema.Literal("checkSlack"), botId: BotId }),
   Schema.Struct({ type: Schema.Literal("cancelSlackFollowUp"), botId: BotId, id: Digest }),
@@ -489,13 +571,19 @@ export const BotProjectItem = Schema.Struct({
       epic: Schema.NullOr(Schema.String),
       assignees: Schema.Array(Schema.String),
       comments: Schema.Number,
+      values: Schema.optionalKey(
+        Schema.Record(
+          Schema.String,
+          Schema.Union([Schema.String, Schema.Number, Schema.Array(Schema.String)]),
+        ),
+      ),
     }),
   ),
   issue: Schema.NullOr(BotIssue),
 });
 export type BotProjectItem = typeof BotProjectItem.Type;
-export const BoardStatus = Schema.Struct({ name: Schema.String, color: Schema.String });
 export const BotProject = Schema.Struct({
+  catalog: Schema.optionalKey(Schema.NullOr(BoardCatalog)),
   statuses: Schema.optionalKey(Schema.Array(BoardStatus)),
   canUpdate: Schema.optionalKey(Schema.Boolean),
   title: Schema.String,

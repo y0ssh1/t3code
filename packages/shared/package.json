@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./boardViews": "./src/boardViews.ts",
     "./directoryEntries": "./src/directoryEntries.ts",
     "./read-aloud": "./src/readAloud.ts",
     "./formatBytes": {

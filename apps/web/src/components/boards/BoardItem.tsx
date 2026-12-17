@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { resolveBoardFinding, type BoardFinding } from "@t3tools/client-runtime/state/boards";
+import { boardFields } from "@t3tools/shared/boardViews";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -24,6 +25,7 @@ import { Button } from "../ui/button";
 import { Dialog, DialogHeader, DialogTitle, DialogPopup, DialogPanel } from "../ui/dialog";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { useBoardBot } from "./BoardBots";
+import { ExtraFields } from "./BoardCells";
 import { BoardThreads } from "./BoardThreads";
 import { BoardContent, type ContentTab } from "./BoardContent";
 
@@ -195,6 +197,7 @@ export function BoardItem({
                 )
               )}
             </section>
+            {tab === "overview" && <ExtraFields item={item} fields={boardFields(project)} />}
             {item.preview && (
               <BoardContent
                 environmentId={environmentId}

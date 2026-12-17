@@ -3,6 +3,8 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   BotError,
   ProviderInstanceId,
+  ProjectId,
+  ThreadId,
   type SlackAlert,
   type SlackReviewLimit,
 } from "@t3tools/contracts";
@@ -19,6 +21,7 @@ import * as BotStore from "./BotStore.ts";
 import * as SlackChannels from "./SlackChannels.ts";
 import { layer as checksLayer, nextScanSeconds, reviewPage, SlackChecks } from "./SlackChecks.ts";
 import * as SlackMonitor from "./SlackMonitor.ts";
+import { allowedAccounts } from "./MailChecks.ts";
 import { nextBatch, reviewPlan } from "./SlackReview.ts";
 
 const user = "U00000001";
@@ -110,6 +113,98 @@ function fixture(
 }
 
 describe("Slack watches", () => {
+  it.effect("changes only the chosen bot's Slack sources and keeps its mailbox binding", () =>
+    Effect.gen(function* () {
+      const store = yield* BotStore.makeWriter();
+      const mail = {
+        id: "team",
+        name: "Orders",
+        gmail: "orders@example.com",
+        githubProject: "https://github.com/orgs/example/projects/1",
+      };
+      const thread = {
+        botId: mail.id,
+        projectId: ProjectId.make("work"),
+        threadId: ThreadId.make("personal-bot-mail"),
+        revision: BotStore.scopeRevision(mail),
+      };
+      const source = { ...slack, target: channel };
+      const original = {
+        ...mail,
+        slack: source,
+        slackState: {
+          ...slackState,
+          seen: [alert.topic],
+          page: { cursor: "next", before: since + 10 },
+          alerts: [alert],
+          reviews: [{ at: since, manual: false }],
+        },
+      };
+      const pinned = {
+        ...thread,
+        threadId: ThreadId.make("personal-bot-slack"),
+        slackTopic: alert.topic,
+        revision: BotStore.scopeRevision(original, true),
+      };
+      const read = () => store.binding(thread.threadId, thread.projectId);
+      const readSlack = () =>
+        store.binding(pinned.threadId, pinned.projectId, slack.modelSelection.instanceId);
+      const save = (profile: BotStore.Profile) =>
+        store.save({ profiles: [profile], threads: [thread, pinned] });
+      yield* save(original);
+      assert.equal((yield* read()).profile.gmail, mail.gmail);
+      assert.equal((yield* readSlack()).profile.gmail, undefined);
+      assert.equal((yield* readSlack()).profile.githubProject, undefined);
+      assert.isTrue(
+        allowedAccounts(original, {
+          kind: "gmail",
+          accounts: [mail.gmail],
+          modelSelection: slack.modelSelection,
+          locale: "en",
+          limit: 6,
+        }),
+      );
+      const expanded = SlackMonitor.changeSource(
+        original,
+        { identity, source: { ...source, additionalChannels: ["G00000002"] } },
+        since + 1,
+      );
+      assert.deepEqual(expanded.slackState?.alerts, [alert]);
+      assert.deepEqual(expanded.slackState?.channelWindows, [
+        { id: channel, through: since, page: original.slackState.page },
+        { id: "G00000002", through: since + 1, since: since + 1 },
+      ]);
+      assert.deepEqual(expanded.slackState?.seen, [alert.topic]);
+      const changed = SlackMonitor.changeSource(
+        expanded,
+        { identity, source: { ...source, target: "G00000002" } },
+        since + 2,
+      );
+      assert.deepEqual(changed.slackState?.alerts, []);
+      assert.deepEqual(changed.slackState?.seen, []);
+      assert.equal(changed.slackState?.since, since + 1);
+      assert.isUndefined(changed.slackState?.page);
+      assert.deepEqual(changed.slackState?.reviews, original.slackState.reviews);
+      assert.deepEqual(
+        SlackMonitor.changeSource(original, { identity: "another", source }, since + 3).slackState
+          ?.alerts,
+        [],
+      );
+      yield* save(changed);
+      assert.equal((yield* readSlack().pipe(Effect.flip)).reason, "scope");
+      assert.equal((yield* read()).profile.gmail, mail.gmail);
+      const detached = SlackMonitor.changeSource(changed, null, since + 3);
+      assert.deepEqual(detached, mail);
+      yield* save(detached);
+      assert.equal((yield* read()).profile.githubProject, mail.githubProject);
+    }).pipe(
+      Effect.provide(
+        ServerConfig.layerTest(".", { prefix: "t3-bot-sources-" }).pipe(
+          Layer.provideMerge(NodeServices.layer),
+        ),
+      ),
+    ),
+  );
   it.effect(
     "holds a Slack decision until its checkpoint and skips AI after the recipient replies",
     () =>
@@ -653,6 +748,13 @@ describe("Slack watches", () => {
         yield* waitFor("paused");
         yield* TestClock.adjust("10 minutes");
         assert.equal(calls, 3);
+        const stopped = SlackMonitor.changeSource(paused, null, since);
+        yield* store.save({ profiles: [stopped], threads: [] });
+        yield* monitor.configure(stopped, "replace");
+        assert.deepEqual(
+          yield* monitor.subscribe({}).pipe(Stream.runHead, Effect.map(Option.getOrThrow)),
+          [],
+        );
       }).pipe(
         Effect.provide(
           BotStore.layer.pipe(

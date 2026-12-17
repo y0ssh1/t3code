@@ -55,7 +55,7 @@ type Search = {
   board?: string;
   item?: string;
   bot?: string;
-  view?: "board" | "timeline" | "list";
+  view?: string;
 };
 export type SelectBoard = (next: Omit<Search, "machine">) => void;
 
@@ -164,19 +164,19 @@ function BoardLibrary({ environmentId, search }: { environmentId: EnvironmentId;
   const members =
     board?.botIds.filter((id) => data.bots.some((b) => id === b.id && !b.archived)) ?? [];
   return (
-    <main className="@container/boards flex min-h-0 min-w-0 flex-1 flex-col px-4 pb-4 sm:px-6">
-      <div className="flex flex-wrap items-center gap-1.5 py-3">
+    <main className="@container/boards flex min-h-0 min-w-0 flex-1 flex-col px-3 pb-3 sm:px-4">
+      <div className="flex shrink-0 flex-wrap items-center gap-1.5 pt-2 pb-1.5">
         {active.length > 0 && (
-          <div className="min-w-36 flex-1 @xl/boards:max-w-sm">
+          <div className="min-w-36 max-w-sm">
             <Select
               value={board?.id ?? ""}
               onValueChange={(id) => {
                 if (id) select({ board: id });
               }}
             >
-              <SelectTrigger aria-label={gt`Board`}>
+              <SelectTrigger variant="ghost" aria-label={gt`Board`}>
                 <SelectValue>
-                  <span className="block truncate font-medium">
+                  <span className="block truncate text-base font-semibold">
                     {board?.name ?? gt`Select board`}
                   </span>
                 </SelectValue>
@@ -319,6 +319,11 @@ function BoardEditor({
   const [busy, setBusy] = useState(false);
   const [archiving, setArchiving] = useState(false);
   const url = projectBoardUrl(value);
+  const viewNumber = adding
+    ? /\/views\/([1-9]\d*)\/?$/.exec(value.trim().replace(/[?#].*$/, ""))?.[1]
+    : undefined;
+  const open = (board: string) =>
+    select({ board, ...(viewNumber && { view: "github-" + viewNumber }) });
   const archived = directory.boards.filter((b) => b.archived);
   const existing = adding ? directory.boards.find((b) => b.id === projectBoardId(url)) : undefined;
   const save = async (input: BoardChange) => {
@@ -331,7 +336,8 @@ function BoardEditor({
       if (!isAtomCommandInterrupted(result)) setError(String(squashAtomCommandFailure(result)));
       return;
     }
-    select(input.type === "archive" && input.archived ? {} : { board: result.value.boardId });
+    if (input.type === "archive" && input.archived) select({});
+    else open(result.value.boardId);
   };
   const valid = adding ? isProjectUrl(url) : !!value.trim() && value.trim() !== board?.name;
   const submit = () => {
@@ -342,7 +348,7 @@ function BoardEditor({
     if (existing)
       return existing.archived
         ? void save({ type: "archive", boardId: existing.id, archived: false })
-        : select({ board: existing.id });
+        : open(existing.id);
     void save({ type: "add", githubProject: url });
   };
   return (

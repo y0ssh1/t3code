@@ -90,8 +90,7 @@ export function BoardThreads({
   const providers =
     useAtomValue(serverEnvironment.providersValueAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS;
   const settings = useEnvironmentSettings(environmentId);
-  const pinned =
-    typeof bot?.gmail === "object" ? bot.gmail.instanceId : bot?.slack?.modelSelection.instanceId;
+  const pinned = typeof bot?.gmail === "object" ? bot.gmail.instanceId : undefined;
   const entries = providerInstanceEntriesFor(
     providers,
     settings,
@@ -99,10 +98,7 @@ export function BoardThreads({
   ).filter(
     (e) => (!bot?.gmail || e.driverKind === "codex") && (!pinned || e.instanceId === pinned),
   );
-  const model =
-    selection ??
-    bot?.slack?.modelSelection ??
-    scheduledTaskDefaultModel(settings, bot ? null : project, entries);
+  const model = selection ?? scheduledTaskDefaultModel(settings, bot ? null : project, entries);
   const launch = async () => {
     if (!model || busy || !allowed || (botId && !bot) || (projectId && !project)) return;
     if (bot) return void review.open(bot.id, model, { itemId: item.id });

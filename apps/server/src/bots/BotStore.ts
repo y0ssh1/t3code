@@ -50,6 +50,7 @@ const Review = Schema.Struct({
 const SearchPage = Schema.Struct({ before: Schema.Number, cursor: Schema.String });
 const ChannelWindow = Schema.Struct({
   id: SlackChannelId,
+  since: Schema.optionalKey(Schema.Number),
   through: Schema.Number,
   page: Schema.optionalKey(SearchPage),
   unavailable: Schema.optionalKey(Schema.Boolean),
@@ -144,15 +145,10 @@ function directoryOf(data: ReturnType<typeof withBoards>): BoardDirectory {
   };
 }
 
-export function scopeRevision({
-  id,
-  gmail,
-  gmailLinkId,
-  githubProject,
-  workspaceRoot,
-  slack,
-  slackState,
-}: Profile) {
+export function scopeRevision(
+  { id, gmail, gmailLinkId, githubProject, workspaceRoot, slack, slackState }: Profile,
+  includeSlack = false,
+) {
   const { reviewLimit: _limit, ...source } = slack ?? {};
   return canonicalJsonDigest({
     id,
@@ -160,8 +156,12 @@ export function scopeRevision({
     gmailLinkId,
     githubProject,
     workspaceRoot,
-    ...(slack ? { slack: source, identity: slackState?.identity } : {}),
+    ...(includeSlack && slack ? { slack: source, identity: slackState?.identity } : {}),
   });
+}
+
+export function isLegacySlack(bot: Profile) {
+  return !!bot.slack && !bot.gmail && !bot.githubProject && !bot.workspaceRoot;
 }
 
 export const makeReader = Effect.fn("BotStore.makeReader")(function* () {
@@ -195,13 +195,27 @@ export const makeReader = Effect.fn("BotStore.makeReader")(function* () {
         (bot) =>
           (bot.gmailLinkId && typeof bot.gmail !== "string") ||
           !!bot.slack !== !!bot.slackState ||
-          (bot.slack && (bot.gmail || bot.githubProject)) ||
           (bot.workspaceRoot && !path.isAbsolute(bot.workspaceRoot)),
       )
     ) {
       return yield* new BotError({ reason: "configuration" });
     }
-    return data;
+    // Older Slack-only bots included the watch in every thread's revision.
+    const legacy = new Map(
+      data.profiles
+        .filter(isLegacySlack)
+        .map((bot) => [bot.id, { before: scopeRevision(bot, true), after: scopeRevision(bot) }]),
+    );
+    if (!legacy.size) return data;
+    return {
+      ...data,
+      threads: data.threads.map((thread) => {
+        const revision = legacy.get(thread.botId);
+        return revision && !thread.slackTopic && thread.revision === revision.before
+          ? { ...thread, revision: revision.after }
+          : thread;
+      }),
+    };
   });
 
   const binding = Effect.fn("BotStore.binding")(function* (
@@ -217,12 +231,26 @@ export const makeReader = Effect.fn("BotStore.makeReader")(function* () {
       !profile ||
       thread.projectId !== projectId ||
       (instanceId &&
+        !thread.slackTopic &&
         typeof profile.gmail === "object" &&
         profile.gmail.instanceId &&
         profile.gmail.instanceId !== instanceId) ||
-      thread.revision !== scopeRevision(profile)
+      thread.revision !== scopeRevision(profile, !!thread.slackTopic)
     ) {
       return yield* new BotError({ reason: "scope" });
+    }
+    if (thread.slackTopic) {
+      if (!profile.slack || (instanceId && instanceId !== profile.slack.modelSelection.instanceId))
+        return yield* new BotError({ reason: "scope" });
+      const {
+        gmail: _mail,
+        gmailLinkId: _link,
+        drive: _drive,
+        githubProject: _project,
+        ...slack
+      } = profile;
+      const scoped: Profile = slack;
+      return { profile: scoped, thread };
     }
     const board = thread.boardId
       ? boardFor(registry.boards, profile.id, thread.boardId)

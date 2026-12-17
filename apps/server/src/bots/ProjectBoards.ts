@@ -1,6 +1,8 @@
 import {
   type BoardChange,
   type BoardItemInput,
+  type BoardMatchInput,
+  canonicalJsonDigest,
   type BoardOpenInput,
   type BoardRef,
   type BoardStatusChange,
@@ -12,6 +14,7 @@ import {
   botIssueUrl,
   projectBoardId,
 } from "@t3tools/contracts";
+import { findBoardView } from "@t3tools/shared/boardViews";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -52,11 +55,18 @@ export const make = Effect.fn("ProjectBoards.make")(function* () {
     const board = yield* find(input);
     return yield* github.detail(board.githubProject, input);
   });
+  const match = Effect.fn("ProjectBoards.match")(function* (input: typeof BoardMatchInput.Type) {
+    const board = yield* find(input);
+    return yield* github.match(board.githubProject, input.filter);
+  });
   const setStatus = Effect.fn("ProjectBoards.setStatus")(function* (input: BoardStatusChange) {
     const board = yield* find(input);
     yield* github.setStatus(board.githubProject, input);
   });
-  const save = Effect.fn("ProjectBoards.save")(function* (change: BoardChange, title?: string) {
+  const save = Effect.fn("ProjectBoards.save")(function* (
+    change: Exclude<BoardChange, { type: "duplicateView" }>,
+    title?: string,
+  ) {
     const data = yield* store.read();
     const boardId = change.type === "add" ? projectBoardId(change.githubProject) : change.boardId;
     const current = data.boards.find((b) => b.id === boardId);
@@ -77,6 +87,24 @@ export const make = Effect.fn("ProjectBoards.make")(function* () {
     let next: ProjectBoard;
     if (change.type === "rename") {
       next = { ...current, name: change.name };
+    } else if (change.type === "saveView" || change.type === "deleteView") {
+      const views = current.views ?? [];
+      const id = change.type === "saveView" ? change.view.id : change.id;
+      const existing = views.find((entry) => entry.id === id);
+      if (
+        (existing ? canonicalJsonDigest(existing) : null) !== change.previous ||
+        (!existing && views.length >= 50)
+      )
+        return yield* new BotError({ reason: "conflict" });
+      next = {
+        ...current,
+        views:
+          change.type === "deleteView"
+            ? views.filter((view) => view.id !== id)
+            : existing
+              ? views.map((view) => (view.id === id ? change.view : view))
+              : [...views, change.view],
+      };
     } else if (change.type === "archive") {
       if (!!current.archived === change.archived) return { boardId };
       next = { ...current, archived: change.archived };
@@ -92,7 +120,7 @@ export const make = Effect.fn("ProjectBoards.make")(function* () {
       };
     }
     yield* store.save({ ...data, boards: data.boards.map((b) => (b === current ? next : b)) });
-    if (change.type !== "rename") {
+    if (change.type === "archive" || change.type === "member") {
       for (const bot of data.profiles) {
         if (change.type === "member" ? bot.id === change.botId : current.botIds.includes(bot.id))
           yield* watches.configure(bot, boardId);
@@ -101,6 +129,19 @@ export const make = Effect.fn("ProjectBoards.make")(function* () {
     return { boardId };
   }, store.write.withPermit);
   const change = Effect.fn("ProjectBoards.change")(function* (input: BoardChange) {
+    if (input.type === "duplicateView") {
+      const board = yield* find(input);
+      const project = yield* Stream.runHead(github.observe(board.githubProject));
+      if (Option.isNone(project)) return yield* missing();
+      const source = findBoardView(project.value, board, input.source);
+      if (!source) return yield* missing();
+      return yield* save({
+        type: "saveView",
+        boardId: board.id,
+        view: { ...source, id: "local-" + canonicalJsonDigest(yield* uuid), name: input.name },
+        previous: null,
+      });
+    }
     const title =
       input.type === "add" ? (yield* github.read(input.githubProject)).title : undefined;
     return yield* save(input, title);
@@ -164,5 +205,5 @@ export const make = Effect.fn("ProjectBoards.make")(function* () {
       .pipe(Effect.mapError(BotError.wrap("thread")));
     return { threadId, projectId };
   });
-  return { directory: store.directory, observe, detail, setStatus, change, open };
+  return { directory: store.directory, observe, detail, match, setStatus, change, open };
 });

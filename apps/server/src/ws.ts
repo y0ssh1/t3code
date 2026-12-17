@@ -3597,6 +3597,7 @@ const layerWsRpc = (
           [WS_METHODS.boardsList]: () => bots.boards.directory,
           [WS_METHODS.boardsRead]: (input) => bots.boards.observe(input),
           [WS_METHODS.boardsItem]: (input) => bots.boards.detail(input),
+          [WS_METHODS.boardsMatch]: (input) => bots.boards.match(input),
           [WS_METHODS.boardsChange]: (input) => bots.boards.change(input),
           [WS_METHODS.boardsSetStatus]: (input) => bots.boards.setStatus(input),
           [WS_METHODS.boardsOpen]: (input) => bots.boards.open(input),

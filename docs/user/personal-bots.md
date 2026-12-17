@@ -111,11 +111,13 @@ Open **Slack app → Recent Slack threads → Review privately** to take a conve
 
 ## Watch Slack for requests
 
-On desktop or web, choose **Bots → Watch Slack**. Use a local Codex installation with Slack already connected. Under **Watch for**, choose mentions, direct messages or **Channels**.
+On desktop or web, open **Bots**, select the bot that should review requests and choose **Watch Slack**. You can use the same bot for Gmail and a project. Use a local Codex installation with Slack connected. Under **Watch for**, choose mentions, direct messages or **Channels**. This watch reads Slack. Use [Add to Slack](#invite-a-bot-to-slack) if you want the bot to reply in a workspace.
 
 For a channel watch, choose **Choose channels**, search by name or ID, and check each channel you want to include. A lock marks a private channel. Select **Done** to see your selection. You can also use **Enter manually** to paste channel links or IDs separated by commas or line breaks. Duplicate links to the same channel count once.
 
-Describe what matters and what to ignore, choose the model and automatic review limit, then select **Start watching**. The bot can flag requests even if nobody mentions you. All selected channels share one inbox and one review limit. To change the set, create another watch and pause or archive the previous one.
+Choose a model and an automatic review limit, then select **Start watching**. Use **Bot context** to describe what matters and what to ignore. The bot can flag requests even if nobody mentions you. All selected channels share one Slack inbox and one review limit.
+
+Choose **Edit sources** to add or remove channels. The bot keeps requests from channels you keep on the same connection. New channels start with new messages. Changing connections or switching between channels, mentions and direct messages clears the previous Slack queue and findings. **Stop watching Slack** clears the watch while keeping Gmail, board membership and existing T3 conversations.
 
 While the server is awake, the bot usually checks Slack about once a minute. It checks channels in small groups, so larger selections can take longer. If a channel becomes unavailable, the bot shows its name and retries while continuing to check the others. Searches use your Slack connection without running a model. The bot skips your own messages, bot posts, requests you already answered and simple acknowledgements. For pending mentions it checks one conversation per pass for replies that do not mention you again.
 
@@ -137,20 +139,24 @@ Choose **Boards** in the sidebar or **Open boards** in the command palette. Sele
 
 You can use a board on your own. Projects previously connected to bots appear here too, even if the bot was archived. **Board settings** lets you rename or archive the board in Personal. Restore it from **Archived boards**. These changes leave the project on GitHub as it was.
 
-Choose **Board** for status columns, **Timeline** for dates or **List** for a compact view. Desktop and web remember the view you choose for each board on that device. Search by title, repository, issue number, assignee, summary or next task. You can also filter by **Epic**. Boards show up to 500 project entries per refresh, including drafts.
+Choose a tab to open a saved GitHub view. Pasting a link to a specific project view in **Add board** takes you to that tab. T3 shows the table, board or roadmap with the filter, grouping, sort and visible fields available from GitHub. It loads up to 500 project items per refresh, including drafts. Desktop and web remember the last tab you selected on that device.
 
-- On the timeline, a bar runs from **Start** through **Target**, the date to review the issue. A diamond marks a review date and a circle marks a start when only one date is set. Use **All dates** to see the entire project. Items with neither date appear under **Unscheduled**.
-- Open a card to see the summary, the next unchecked task and the latest comment. Choose **Description** for the full issue or draft, or **Comments** to read the discussion, newest first. A candidate from **担当候補** can differ from the assignee on GitHub.
+Open the active tab’s menu and choose **Duplicate view**. Name the copy, then use **View** to change the layout, filter, groups, sort or fields. **New view** starts with an empty filter. Copies belong to the T3 server, so other devices and participating bots can use them. The original GitHub view stays intact. All tabs show the same underlying items. Deleting a copy only removes that view.
+
+Enter a GitHub filter like `is:open no:parent-issue` and press Enter. To narrow the result further, use the filter menu to search the loaded items, choose an epic or show items that need attention. In a conversation, ask the bot to read the board by view name.
+
+- On a roadmap, **Date fields** lets you choose dates or iterations for each end of the bar. By default T3 uses **Start** and **Target** when available. An item with just one date appears on that day. Undated items stay in their group. Choose **All dates** to fit the schedule on screen or **Today** to return to the current week.
+- Hover over a title in the table or roadmap to preview the task and its project fields. Open it to see the summary, the next unchecked task and the latest comment. Choose **Description** for the full issue or draft, or **Comments** to read the discussion, newest first. A candidate from **担当候補** can differ from the assignee on GitHub.
 - Open an issue and choose **My thread → New thread** to start working on it. The issue link is in your draft. Send the message when you’re ready. To ask a participating bot to investigate an open issue right away, select it and choose **Review issue**. Return to either conversation from **Linked threads**.
 - With permission to edit the project and make source control changes, drag a card between columns or choose a status on the card. Check the change and choose **Update GitHub**. This updates the project field for everyone. It leaves the issue open or closed as before.
 
-On mobile, open the **PRs** tab and choose **Boards** from the title menu, or go to **Boards** from **Issues**. Switch from **Status** to **Timeline** to see items grouped by date. Tap a card to read its description and comments. Manage boards and bots on desktop or web.
+On mobile, open **PRs** or **Pulls** and choose **Boards** from the title menu. Swipe across the view names to switch between GitHub views and T3 copies. Mobile uses grouped cards so you can read the selected fields on a small screen. Tap a card for more fields, its description and comments. Manage views, boards and bots on desktop or web.
 
 ## Let bots review a board
 
 Open the board and choose **Bots → Add** beside each bot you want to include. A bot can participate in several boards. Adding it gives it access to that board. To have it check for changes, select the bot and choose **Watch project**. Choose sources, a review model and a limit, then select **Start watching**. Each bot has its own watch on each board.
 
-You can check review dates alone or add context. Choose up to four T3 projects. Check the server name when projects have the same name. You can include up to eight Gmail accounts or, for a Slack bot, its unresolved Slack requests. Keep the Personal server running. If you selected T3 projects, keep the app or browser tab where you started the watch connected to their servers. You can leave the board. That client shares short excerpts from up to six recent conversations per project. **Waiting for T3** means the bot needs a fresh snapshot from that client.
+You can check review dates alone or add context. Choose up to four T3 projects. Check the server name when projects have the same name. You can include up to eight Gmail accounts and optionally the bot’s unresolved Slack requests. To include Slack, select the same provider account the bot uses for Slack. Keep the Personal server running. If you selected T3 projects, keep the app or browser tab where you started the watch connected to their servers. You can leave the board. That client shares short excerpts from up to six recent conversations per project. **Waiting for T3** means the bot needs a fresh snapshot from that client.
 
 The bot compares open issues with the selected sources. For email it checks up to 50 recent messages from the last 14 days per selected mailbox, including sent mail. It looks for issue links, numbers and matching terms. A decision in T3, a new message or an approaching review date can prompt a suggestion even if nobody edited the board. It can miss information outside those excerpts.
 

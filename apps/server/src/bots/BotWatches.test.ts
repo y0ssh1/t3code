@@ -289,6 +289,7 @@ const fixture = Effect.fn("test.watches")(function* (comparison = false, drive?:
     Effect.provideService(GitHubProjects.GitHubProjects, {
       observe: () => Stream.empty,
       detail: () => Effect.die("a watch cannot fetch private item discussions"),
+      match: () => Effect.die("a watch cannot filter the viewer’s items"),
       setStatus: () => Effect.die("a watch cannot edit GitHub"),
       read: (url) =>
         Effect.sync(() => {

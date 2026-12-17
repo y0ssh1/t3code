@@ -20,6 +20,7 @@ import { type Theme, useTheme } from "./theme.ts";
 
 // apps/mobile's Chip: a 32 pt pill, footnote medium in the muted foreground.
 const CHIP_HEIGHT = 32;
+const LARGE_CHIP_HEIGHT = 48;
 const CHIP_LAYOUT = {
   flexDirection: "row" as const,
   alignItems: "center" as const,
@@ -132,12 +133,16 @@ export interface ChipButton {
   readonly dismisses?: boolean;
 }
 
-export function ButtonChip(props: { readonly chip: ChipButton }) {
+export function ButtonChip(props: { readonly chip: ChipButton; readonly large?: boolean }) {
   const theme = useTheme();
   const active = props.chip.active === true;
   const hasLeadingIcon = props.chip.icon !== undefined;
   return (
-    <Pressable onPress={props.chip.onPress} layout={CHIP_LAYOUT} style={chipStyle(theme, active)}>
+    <Pressable
+      onPress={props.chip.onPress}
+      layout={props.large ? { ...CHIP_LAYOUT, height: LARGE_CHIP_HEIGHT } : CHIP_LAYOUT}
+      style={chipStyle(theme, active)}
+    >
       {props.chip.icon ? (
         <Icon
           name={props.chip.icon}
@@ -196,13 +201,19 @@ function flattenChipChildren(children: ReactNode, prefix = ""): ReactNode[] {
  * A sideways-scrolling row of chips, inset from the screen edges. Uses a horizontal native List
  * because Starlight alpha.17 constrains ScrollViewContent to the viewport width.
  */
-export function ChipRow(props: { readonly children: ReactNode; readonly inset?: number }) {
+export function ChipRow(props: {
+  readonly children: ReactNode;
+  readonly inset?: number;
+  readonly activeIndex?: number;
+  readonly large?: boolean;
+}) {
   const inset = props.inset ?? 16;
   const items = flattenChipChildren(props.children);
   const entries = items.map((node, index) => ({
     key: isValidElement(node) && node.key !== null ? String(node.key) : String(index),
     node,
   }));
+  const anchor = props.activeIndex === undefined ? undefined : entries[props.activeIndex];
   const nodes = new Map(entries.map(({ key, node }) => [key, node]));
   const keysSignature = entries.map(({ key }) => key).join("\0");
 
@@ -234,10 +245,16 @@ export function ChipRow(props: { readonly children: ReactNode; readonly inset?: 
         horizontal
         showsHorizontalScrollIndicator={false}
         dataSource={rows}
+        {...(anchor ? { anchorItem: { type: "chip", key: anchor.key, alignment: 0.5 } } : {})}
         renderers={chipRenderers}
         estimatedItemSize={96}
         contentPadding={{ left: inset, right: inset }}
-        layout={{ flex: undefined, height: CHIP_HEIGHT, marginTop: 2, marginBottom: 10 }}
+        layout={{
+          flex: undefined,
+          height: props.large ? LARGE_CHIP_HEIGHT : CHIP_HEIGHT,
+          marginTop: 2,
+          marginBottom: props.large ? 0 : 10,
+        }}
       />
     </ChipNodesContext.Provider>
   );

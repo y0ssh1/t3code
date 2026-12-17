@@ -8,6 +8,7 @@ import {
   boardThreadModel,
   type BoardFinding,
 } from "@t3tools/client-runtime/state/boards";
+import { boardViews, githubViewUrl } from "@t3tools/shared/boardViews";
 import {
   botIssueUrl,
   CommandId,
@@ -19,7 +20,7 @@ import {
 } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
-import { Pressable, View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppBar } from "../../components/ui/AppBar";
 import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/AppText";
@@ -144,12 +145,21 @@ function Cards({ environmentId, board, directory }: Scope) {
     board.botIds.length ? serverEnvironment.botWatches({ environmentId, input }) : null,
   );
   const [search, setSearch] = useState("");
-  const [timeline, setTimeline] = useState(false);
+  const [viewId, setViewId] = useState<string>();
   const [attention, setAttention] = useState(false);
   const [limit, setLimit] = useState(30);
   const [selected, setSelected] = useState<string>();
   const project = query.data;
-  const { rows, more } = boardList(
+  const views = boardViews(project, board);
+  const view = views.find((v) => v.id === viewId) ?? views[0];
+  const timeline = view ? view.layout === "roadmap" : viewId === "timeline";
+  const matches = useEnvironmentQuery(
+    view?.filter
+      ? serverEnvironment.boardMatches({ environmentId, input: { ...input, filter: view.filter } })
+      : null,
+  );
+  const loading = !project || (!!view?.filter && !matches.data);
+  const { rows, more, groupBy, total } = boardList(
     project,
     board,
     watches.data,
@@ -157,6 +167,8 @@ function Cards({ environmentId, board, directory }: Scope) {
     attention,
     limit,
     timeline,
+    view,
+    matches.data,
   );
   const members = directory.bots.filter((b) => board.botIds.includes(b.id) && !b.archived);
   return (
@@ -166,7 +178,9 @@ function Cards({ environmentId, board, directory }: Scope) {
           <Text textRole="title" className="min-w-0 flex-1 font-t3-medium">
             {board.name}
           </Text>
-          <Button
+          <Chip
+            size="large"
+            icon="arrow.clockwise"
             label={gt`Refresh`}
             disabled={!project && query.isPending}
             onPress={query.refresh}
@@ -178,26 +192,37 @@ function Cards({ environmentId, board, directory }: Scope) {
           </Text>
         )}
       </View>
-      <View className="flex-row flex-wrap gap-2">
-        <Chip
-          size="large"
-          label={gt`Status`}
-          selected={!timeline}
-          onPress={() => {
-            setTimeline(false);
-            setLimit(30);
-          }}
-        />
-        <Chip
-          size="large"
-          label={gt`Timeline`}
-          selected={timeline}
-          onPress={() => {
-            setTimeline(true);
-            setLimit(30);
-          }}
-        />
-      </View>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        className="-mx-4"
+        contentContainerClassName="gap-2 px-4"
+      >
+        {(views.length
+          ? views
+          : [
+              { id: "status", name: gt`Status` },
+              { id: "timeline", name: gt`Timeline` },
+            ]
+        ).map((entry) => (
+          <Chip
+            key={entry.id}
+            size="large"
+            label={entry.name}
+            selected={entry.id === (view?.id ?? (timeline ? "timeline" : "status"))}
+            onPress={() => {
+              setViewId(entry.id);
+              setSelected(undefined);
+              setLimit(30);
+            }}
+          />
+        ))}
+      </ScrollView>
+      {view && !loading && (
+        <Text textRole="footnote" className="text-foreground-muted" numberOfLines={2}>
+          {[view.name, total, view.filter].filter((s) => s !== "").join(" · ")}
+        </Text>
+      )}
       <View className="flex-row items-center gap-2">
         <TextInput
           className="min-h-[44px] android:min-h-[48px] min-w-0 flex-1 rounded-xl bg-subtle px-3"
@@ -220,9 +245,9 @@ function Cards({ environmentId, board, directory }: Scope) {
         />
       </View>
       {watches.error && <Text>{watches.error}</Text>}
-      {query.error ? (
-        <Text>{query.error}</Text>
-      ) : !project ? (
+      {query.error || matches.error ? (
+        <Text>{query.error ?? matches.error}</Text>
+      ) : loading ? (
         <Text>
           <T>Loading…</T>
         </Text>
@@ -231,97 +256,136 @@ function Cards({ environmentId, board, directory }: Scope) {
           <T>No matching items.</T>
         </Text>
       ) : null}
-      {project?.truncated && (
+      {(project?.truncated || matches.data?.truncated) && (
         <Text>
           <T>Showing the first 500 project items.</T>
         </Text>
       )}
       {project &&
-        rows.map(({ item, entries, heading, group, assignees, progress, needsAttention }) => {
-          const expanded = item.id === selected;
-          const { issue, preview } = item;
-          const details = [
-            item.start && gt`Start ${{ date: item.start }}`,
-            item.target && gt`Review ${{ date: item.target }}`,
-            assignees,
-            item.candidate && gt`Candidate ${{ name: item.candidate }}`,
-            progress && gt`Checklist ${{ progress }}`,
-            preview?.comments ? gt`Comments ${{ count: preview.comments }}` : null,
-            needsAttention ? gt`Needs attention` : null,
-          ]
-            .filter(Boolean)
-            .join(" · ");
-          return (
-            <View key={item.id} className="gap-2">
-              {heading && (
-                <Text textRole="headline" className="font-t3-medium">
-                  {timeline ? "●  " + (group ?? gt`Unscheduled`) : (group ?? gt`No status`)}
-                </Text>
-              )}
-              <View className={timeline ? "ml-1 border-l-2 border-border pl-3" : undefined}>
-                <View className="rounded-2xl bg-grouped-card">
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityState={{ expanded }}
-                    onPress={() => setSelected(expanded ? undefined : item.id)}
-                    className="gap-1.5 p-4 active:opacity-70"
-                  >
-                    <Text textRole="caption" className="text-foreground-muted">
-                      {issue ? `${issue.repository}#${issue.number}` : gt`Draft`}
-                      {timeline && " · " + (item.status ?? gt`No status`)}
-                      {preview?.epic && " · " + preview.epic}
-                      {issue?.closed && (
-                        <>
-                          {" "}
-                          · <T>Closed</T>
-                        </>
+        rows.map(
+          ({ item, entries, heading, group, fields, assignees, progress, needsAttention }) => {
+            const key = JSON.stringify([group, item.id]);
+            const expanded = key === selected;
+            const full = expanded || !view;
+            const showPreview = full || !fields.length;
+            const { issue, preview } = item;
+            const details = [
+              (full || (timeline && !view?.startField) || view?.fields.includes("Start")) &&
+                item.start &&
+                gt`Start ${{ date: item.start }}`,
+              (full || (timeline && !view?.endField) || view?.fields.includes("Target")) &&
+                item.target &&
+                gt`Review ${{ date: item.target }}`,
+              assignees,
+              (full || view?.fields.includes("担当候補")) &&
+                item.candidate &&
+                gt`Candidate ${{ name: item.candidate }}`,
+              full && progress && gt`Checklist ${{ progress }}`,
+              full && preview?.comments ? gt`Comments ${{ count: preview.comments }}` : null,
+              needsAttention ? gt`Needs attention` : null,
+            ]
+              .filter(Boolean)
+              .join(" · ");
+            return (
+              <View key={key} className="gap-2">
+                {heading && (
+                  <Text textRole="headline" className="font-t3-medium">
+                    {timeline && "●  "}
+                    {group ??
+                      (groupBy && groupBy !== "Status"
+                        ? gt`No ${{ field: groupBy }}`
+                        : timeline
+                          ? gt`Unscheduled`
+                          : gt`No status`)}
+                  </Text>
+                )}
+                <View className={timeline ? "ml-1 border-l-2 border-border pl-3" : undefined}>
+                  <View className="rounded-2xl bg-grouped-card">
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ expanded }}
+                      onPress={() => setSelected(expanded ? undefined : key)}
+                      className="gap-1.5 p-4 active:opacity-70"
+                    >
+                      <Text textRole="caption" className="text-foreground-muted">
+                        {issue ? `${issue.repository}#${issue.number}` : gt`Draft`}
+                        {groupBy !== "Status" && " · " + (item.status ?? gt`No status`)}
+                        {groupBy !== "Epic" && preview?.epic && " · " + preview.epic}
+                        {issue?.closed && (
+                          <>
+                            {" "}
+                            · <T>Closed</T>
+                          </>
+                        )}
+                      </Text>
+                      <Text textRole="body" className="font-t3-medium">
+                        {item.title}
+                      </Text>
+                      {(full ? fields : fields.slice(0, 2)).map(({ name, value }) => (
+                        <View key={name} className="flex-row gap-2">
+                          <Text
+                            textRole="footnote"
+                            className="w-24 text-foreground-muted"
+                            numberOfLines={expanded ? undefined : 2}
+                          >
+                            {name}
+                          </Text>
+                          <Text
+                            textRole="footnote"
+                            className="min-w-0 flex-1"
+                            numberOfLines={expanded ? undefined : 2}
+                          >
+                            {value}
+                          </Text>
+                        </View>
+                      ))}
+                      {showPreview && !!preview?.summary && (
+                        <Text textRole="footnote" numberOfLines={expanded ? undefined : 2}>
+                          {preview.summary}
+                        </Text>
                       )}
-                    </Text>
-                    <Text textRole="body" className="font-t3-medium">
-                      {item.title}
-                    </Text>
-                    {!!preview?.summary && (
-                      <Text textRole="footnote" numberOfLines={expanded ? undefined : 2}>
-                        {preview.summary}
-                      </Text>
+                      {showPreview && !!preview?.nextTask && (
+                        <Text textRole="footnote" numberOfLines={expanded ? undefined : 2}>
+                          <Text className="font-t3-medium">
+                            <T>Next task</T>
+                          </Text>{" "}
+                          · {preview.nextTask}
+                        </Text>
+                      )}
+                      {!!details && (
+                        <Text textRole="footnote" className="text-foreground-muted">
+                          {details}
+                        </Text>
+                      )}
+                    </Pressable>
+                    {expanded && (
+                      <Detail
+                        key={item.status ?? ""}
+                        environmentId={environmentId}
+                        board={board}
+                        directory={directory}
+                        project={project}
+                        item={item}
+                        findings={entries}
+                        onMove={() => setSelected(undefined)}
+                      />
                     )}
-                    {!!preview?.nextTask && (
-                      <Text textRole="footnote" numberOfLines={expanded ? undefined : 2}>
-                        <Text className="font-t3-medium">
-                          <T>Next task</T>
-                        </Text>{" "}
-                        · {preview.nextTask}
-                      </Text>
-                    )}
-                    {!!details && (
-                      <Text textRole="footnote" className="text-foreground-muted">
-                        {details}
-                      </Text>
-                    )}
-                  </Pressable>
-                  {expanded && (
-                    <Detail
-                      key={item.status ?? ""}
-                      environmentId={environmentId}
-                      board={board}
-                      directory={directory}
-                      project={project}
-                      item={item}
-                      findings={entries}
-                      onMove={() => setSelected(undefined)}
-                    />
-                  )}
+                  </View>
                 </View>
               </View>
-            </View>
-          );
-        })}
+            );
+          },
+        )}
       {more && <Button label={gt`Show more`} onPress={() => setLimit(limit + 30)} />}
-      <Button
-        label={gt`Open project in GitHub`}
-        tone="text"
-        onPress={() => void tryOpenExternalUrl(board.githubProject)}
-      />
+      <Pressable
+        accessibilityRole="link"
+        className="min-h-[44px] self-start justify-center px-2 active:opacity-70 android:min-h-[48px]"
+        onPress={() => void tryOpenExternalUrl(githubViewUrl(board, view?.id))}
+      >
+        <Text textRole="footnote" className="font-t3-medium text-primary-text">
+          <T>Open project in GitHub</T>
+        </Text>
+      </Pressable>
     </>
   );
 }

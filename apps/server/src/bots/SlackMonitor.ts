@@ -1,4 +1,10 @@
-import { type SlackAlert, type SlackWatchInput, type SlackWatchStatus } from "@t3tools/contracts";
+import {
+  slackTargets,
+  type SlackSource,
+  type SlackAlert,
+  type SlackWatchInput,
+  type SlackWatchStatus,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
@@ -20,6 +26,72 @@ export function mergeAlerts(current: readonly SlackAlert[], updates: readonly Sl
   return [...alerts.values()]
     .sort((a, b) => Number(a.done) - Number(b.done) || b.timestamp.localeCompare(a.timestamp))
     .slice(0, 40);
+}
+
+export function changeSource(
+  profile: BotStore.Profile,
+  next:
+    | (Pick<BotStore.SlackState, "identity"> & {
+        source: SlackSource;
+        channelNames?: Readonly<Record<string, string>>;
+      })
+    | null,
+  now: number,
+): BotStore.Profile {
+  const { slack, slackState, slackPaused, slackChannelNames: _names, ...base } = profile;
+  if (!next) return base;
+  const targets = slackTargets(next.source);
+  const sameAccount =
+    slackState?.identity === next.identity &&
+    slack?.modelSelection.instanceId === next.source.modelSelection.instanceId;
+  const keep = new Set(
+    sameAccount && slack ? slackTargets(slack).filter((id) => targets.includes(id)) : [],
+  );
+  const retained = (topic: string) => keep.has(topic.split(":", 1)[0]!);
+  const unchanged = sameAccount && slack && Equal.equals(slackTargets(slack), targets);
+  // A new channel starts now. Keep the unread window and pagination of every retained channel.
+  const windows: BotStore.ChannelWindow[] =
+    keep.size && slackState && !unchanged
+      ? targets.map((id) => {
+          if (!keep.has(id)) return { id, since: now, through: now };
+          return (
+            slackState.channelWindows?.find((w) => w.id === id) ?? {
+              id,
+              through: slackState.through,
+              ...(slackState.page ? { page: slackState.page } : {}),
+            }
+          );
+        })
+      : [];
+  const since =
+    windows.length && slackState
+      ? Math.min(...windows.map((w) => w.since ?? slackState.since))
+      : now;
+  return {
+    ...base,
+    slack: next.source,
+    ...(slackPaused ? { slackPaused } : {}),
+    ...(next.channelNames ? { slackChannelNames: next.channelNames } : {}),
+    slackState:
+      unchanged && slackState
+        ? slackState
+        : {
+            identity: next.identity,
+            since,
+            through: windows.length ? Math.min(...windows.map((w) => w.through)) : now,
+            ...(windows.length > 1
+              ? { channelWindows: windows }
+              : windows[0]?.page
+                ? { page: windows[0].page }
+                : {}),
+            seen: slackState?.seen.filter(retained) ?? [],
+            alerts: slackState?.alerts.filter((entry) => retained(entry.topic)) ?? [],
+            ...(slackState?.queue
+              ? { queue: slackState.queue.filter((entry) => retained(entry.topic)) }
+              : {}),
+            ...(slackState?.reviews ? { reviews: slackState.reviews } : {}),
+          },
+  };
 }
 
 export const make = Effect.fn("SlackMonitor.make")(function* () {
@@ -114,7 +186,7 @@ export const make = Effect.fn("SlackMonitor.make")(function* () {
       current.slackState.since !== result.since ||
       current.slack?.reviewLimit !== profile.slack?.reviewLimit ||
       (reserve && !Equal.equals(current.slackState.reviews, profile.slackState?.reviews)) ||
-      BotStore.scopeRevision(current) !== BotStore.scopeRevision(profile) ||
+      BotStore.scopeRevision(current, true) !== BotStore.scopeRevision(profile, true) ||
       current.purpose !== profile.purpose ||
       current.memory !== profile.memory
     )
@@ -218,8 +290,16 @@ export const make = Effect.fn("SlackMonitor.make")(function* () {
 
   const configure = Effect.fn("SlackMonitor.configure")(function* (
     profile: BotStore.Profile,
-    action: "start" | "manual" | "publish" = "start",
+    action: "start" | "manual" | "publish" | "replace" = "start",
   ) {
+    if (action === "replace") {
+      yield* FiberMap.remove(workers, profile.id);
+      progress.delete(profile.id);
+      if (!profile.slackState)
+        yield* SubscriptionRef.update(state, (all) =>
+          all.filter((entry) => entry.botId !== profile.id),
+        );
+    }
     if (!profile.slackState) return;
     if (profile.archived || profile.slackPaused) {
       yield* FiberMap.remove(workers, profile.id);

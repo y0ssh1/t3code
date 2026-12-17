@@ -53,16 +53,23 @@ export function WatchSetup({
   const [limit, setLimit] = useState<SlackReviewLimit>(comparison ? 6 : 12);
   const [includeSlack, setIncludeSlack] = useState(false);
   const pinned =
-    typeof bot.gmail === "object" ? bot.gmail.instanceId : bot.slack?.modelSelection.instanceId;
+    typeof bot.gmail === "object"
+      ? bot.gmail.instanceId
+      : comparison && !bot.gmail
+        ? bot.slack?.modelSelection.instanceId
+        : undefined;
   const { model, picker } = useBotReviewModel(
     environmentId,
     busy,
     undefined,
-    () => setAccounts([]),
+    () => {
+      setAccounts([]);
+      setIncludeSlack(false);
+    },
     pinned,
   );
   const options = useEnvironmentQuery(
-    comparison && !bot.gmail && !bot.slack && model
+    comparison && !bot.gmail && model
       ? serverEnvironment.botGmailAccounts({
           environmentId,
           input: { instanceId: model.instanceId },
@@ -130,60 +137,68 @@ export function WatchSetup({
                 <ProjectSources value={projects} disabled={busy} onChange={setProjects} />
               </>
             )}
-            {bot.slack ? (
-              <label className="flex items-center gap-2">
-                <Checkbox
-                  checked={includeSlack}
-                  disabled={busy}
-                  onCheckedChange={setIncludeSlack}
-                />
-                <T>Include this bot’s unresolved Slack requests</T>
-              </label>
-            ) : (
-              <fieldset className="min-w-0 space-y-2" disabled={busy}>
-                <legend className="mb-2 font-medium">
-                  {comparison ? gt`Gmail accounts (optional)` : gt`Gmail accounts`}
-                </legend>
-                {comparison && !addresses.length && (
+            {comparison && bot.slack && (
+              <div className="space-y-1">
+                <label className="flex items-center gap-2">
+                  <Checkbox
+                    checked={includeSlack}
+                    disabled={busy || model?.instanceId !== bot.slack.modelSelection.instanceId}
+                    onCheckedChange={setIncludeSlack}
+                  />
+                  <T>Include this bot’s unresolved Slack requests</T>
+                </label>
+                {model && model.instanceId !== bot.slack.modelSelection.instanceId && (
                   <p className="text-xs text-muted-foreground">
-                    {options.isPending
-                      ? gt`Loading accounts…`
-                      : gt`No connected Gmail accounts. You can continue without email.`}
+                    <T>
+                      Choose the same provider account as the Slack monitor to include its requests.
+                    </T>
                   </p>
                 )}
-                <div className="max-h-52 overflow-y-auto overscroll-contain">
-                  {addresses.map((email) => (
-                    <label key={email} className="flex items-center gap-2.5 py-1">
-                      <Checkbox
-                        checked={accounts.includes(email)}
-                        disabled={
-                          busy || (comparison && accounts.length >= 8 && !accounts.includes(email))
-                        }
-                        onCheckedChange={(checked) =>
-                          setAccounts(
-                            checked ? [...accounts, email] : accounts.filter((a) => a !== email),
-                          )
-                        }
-                      />
-                      <span className="min-w-0 wrap-anywhere">{email}</span>
-                    </label>
-                  ))}
-                </div>
-                <p className="text-xs leading-relaxed text-muted-foreground">
-                  {comparison ? (
-                    <T>
-                      Up to 50 messages from the last 14 days per selected account. Accounts are
-                      reviewed separately.
-                    </T>
-                  ) : (
-                    <T>
-                      Only new mail in checked accounts is considered. Each account is reviewed
-                      separately.
-                    </T>
-                  )}
-                </p>
-              </fieldset>
+              </div>
             )}
+            <fieldset className="min-w-0 space-y-2" disabled={busy}>
+              <legend className="mb-2 font-medium">
+                {comparison ? gt`Gmail accounts (optional)` : gt`Gmail accounts`}
+              </legend>
+              {comparison && !addresses.length && (
+                <p className="text-xs text-muted-foreground">
+                  {options.isPending
+                    ? gt`Loading accounts…`
+                    : gt`No connected Gmail accounts. You can continue without email.`}
+                </p>
+              )}
+              <div className="max-h-52 overflow-y-auto overscroll-contain">
+                {addresses.map((email) => (
+                  <label key={email} className="flex items-center gap-2.5 py-1">
+                    <Checkbox
+                      checked={accounts.includes(email)}
+                      disabled={
+                        busy || (comparison && accounts.length >= 8 && !accounts.includes(email))
+                      }
+                      onCheckedChange={(checked) =>
+                        setAccounts(
+                          checked ? [...accounts, email] : accounts.filter((a) => a !== email),
+                        )
+                      }
+                    />
+                    <span className="min-w-0 wrap-anywhere">{email}</span>
+                  </label>
+                ))}
+              </div>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                {comparison ? (
+                  <T>
+                    Up to 50 messages from the last 14 days per selected account. Accounts are
+                    reviewed separately.
+                  </T>
+                ) : (
+                  <T>
+                    Only new mail in checked accounts is considered. Each account is reviewed
+                    separately.
+                  </T>
+                )}
+              </p>
+            </fieldset>
             <div className="space-y-2 border-t border-border/70 pt-3">
               {model ? (
                 <div className="flex flex-wrap items-center justify-between">

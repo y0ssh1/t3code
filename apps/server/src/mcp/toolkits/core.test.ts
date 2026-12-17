@@ -252,9 +252,20 @@ it.effect(
       accounts: ["orders@example.com", "billing@example.com"],
     } as const;
     const boardId = "aabbccdd11223344";
+    const savedView = {
+      name: "This week",
+      id: "local-1234567890abcdef",
+      layout: "table",
+      filter: "sprint:@current",
+      fields: ["Title"],
+      groupBy: null,
+      columns: null,
+      sort: [{ field: "Title", direction: "DESC" }],
+    } as const;
     const board = {
       id: boardId,
       name: "Launch",
+      views: [savedView],
       githubProject: "https://github.com/orgs/example/projects/1",
       botIds: ["orders"],
     };
@@ -276,7 +287,7 @@ it.effect(
               truncated: false,
               items: Array.from({ length: 51 }, (_, i) => ({
                 id: String(i),
-                title: "Test",
+                title: "Test " + i,
                 start: null,
                 target: null,
                 candidate: null,
@@ -286,6 +297,11 @@ it.effect(
               })),
             }),
           detail: () => Effect.die("unexpected board detail"),
+          match: (input) =>
+            Effect.sync(() => {
+              expect(input).toEqual({ boardId, filter: savedView.filter });
+              return { ids: ["4", "50"], truncated: false };
+            }),
           setStatus: () => Effect.die("unexpected board update"),
           change: () => Effect.die("unexpected board configuration"),
           open: () => Effect.die("unexpected board launch"),
@@ -371,6 +387,7 @@ it.effect(
         ["t3_bot_gmail_accounts", {}],
         ["t3_bot_read_linked_docs", { address: "orders@example.com", messageId: "19abc456ef789" }],
         ["t3_bot_slack_channels", { instanceId: "codex" }],
+        ["t3_bot_slack_watch", { botId: "orders" }],
       ] as const) {
         expect(yield* call(name, args, clientScope("full-access")).pipe(Effect.flip)).toMatchObject(
           {
@@ -416,7 +433,20 @@ it.effect(
         },
       );
       expect(
-        declaredFailure(yield* call("t3_board_read", { boardId: other.id }, botScope)),
+        (yield* call("t3_board_read", { boardId, view: "This week" }, botScope)).structuredContent,
+      ).toMatchObject({
+        currentView: savedView,
+        revision: expect.stringMatching(/^[a-f0-9]{16}$/),
+        items: [{ id: "50" }, { id: "4" }],
+        nextOffset: null,
+      });
+      expect(
+        declaredFailure(yield* call("t3_board_read", { boardId, view: "Unknown" }, botScope)),
+      ).toMatchObject({ code: "invalid_request" });
+      expect(
+        declaredFailure(
+          yield* call("t3_board_read", { boardId: other.id, view: savedView.id }, botScope),
+        ),
       ).toMatchObject({ code: "capability_denied" });
       expect(
         declaredFailure(
@@ -461,6 +491,26 @@ it.effect(
           locale: "en",
           reviewLimit: 0,
         },
+      });
+      const existing = { botId: "orders", slack };
+      expect(declaredFailure(yield* call("t3_bot_slack_watch", existing, botScope))).toMatchObject({
+        code: "capability_denied",
+      });
+      expect(
+        declaredFailure(
+          yield* call("t3_bot_slack_watch", { ...existing, previousTargets: ["direct"] }),
+        ),
+      ).toMatchObject({ code: "invalid_request" });
+      expect((yield* call("t3_bot_slack_watch", existing)).structuredContent).toMatchObject({
+        botId: "orders",
+        targets: slack.target,
+        slack: { reviewLimit: 0 },
+      });
+      expect(changed[2]).toMatchObject({
+        type: "setSlack",
+        botId: "orders",
+        previous: null,
+        slack: { target: "C00000001", additionalChannels: ["G00000002"] },
       });
       expect((yield* call("t3_bot_list", {})).structuredContent).toEqual({
         bots: [

@@ -31,6 +31,7 @@ export function SlackInbox({
   canOpen,
   linked,
   onChange,
+  onEdit,
   onOpen,
 }: {
   bot: BotProfile;
@@ -39,6 +40,7 @@ export function SlackInbox({
   canOpen: boolean;
   linked: ReadonlyMap<string | undefined, string | undefined>;
   onChange: (input: typeof BotChange.Type) => void;
+  onEdit: (() => void) | undefined;
   onOpen: (alert: SlackAlert) => void;
 }) {
   const gt = useGT();
@@ -167,7 +169,12 @@ export function SlackInbox({
               <span>{bot.slack?.modelSelection.model}</span>
             </div>
           </div>
-          <div className="flex gap-1">
+          <div className="flex flex-wrap gap-1">
+            {onEdit && (
+              <Button variant="outline" size="sm" disabled={disabled} onClick={onEdit}>
+                <T>Edit sources</T>
+              </Button>
+            )}
             {!paused && (
               <Button
                 variant="ghost"

@@ -460,6 +460,7 @@ const T3_MCP_TOOL_DEFINITIONS = {
   ),
   t3_bot_read_linked_docs: tool(["Read", "Reading", "Read", "linked Google Docs"], "bot-read"),
   t3_bot_slack_channels: tool(["List", "Listing", "Listed", "Slack channels"], "bot-read"),
+  t3_bot_slack_watch: tool(["Manage", "Managing", "Managed", "a bot’s Slack watch"], "bot-change"),
   t3_bot_create: tool(["Create", "Creating", "Created", "a personal bot"], "bot-change"),
   t3_bot_archive: tool(["Update", "Updating", "Updated", "bot archive status"], "bot-change"),
   t3_theme_set: tool(["Set", "Setting", "Set", "the theme"], "theme-set"),

@@ -46,6 +46,10 @@ const nowMillis = DateTime.now.pipe(Effect.map(DateTime.toEpochMillis));
 const stale = () => new BotError({ reason: "watch" });
 const invalid = () => new BotError({ reason: "scope" });
 
+function watchScope(profile: BotStore.Profile, config: BotWatchConfig) {
+  return BotStore.scopeRevision(profile, config.kind === "project" && config.includeSlack);
+}
+
 export const make = Effect.fn("BotWatches.make")(function* () {
   const github = yield* GitHubProjects.GitHubProjects;
   const registry = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
@@ -245,7 +249,7 @@ export const make = Effect.fn("BotWatches.make")(function* () {
     messageId,
   }: LinkedRequest) {
     const { profile, thread } = yield* store.binding(threadId, projectId, instanceId);
-    if (profile.archived || profile.slack || thread.slackAppTopic) return yield* invalid();
+    if (profile.archived || thread.slackTopic || thread.slackAppTopic) return yield* invalid();
     const mailbox = botGmailAddresses(profile.gmail).includes(address);
     let grant = profile.drive;
     let only: readonly BotDocument[] | undefined;
@@ -308,7 +312,7 @@ export const make = Effect.fn("BotWatches.make")(function* () {
       return yield* stale();
     const profile = yield* profileFor(watch.botId, watch.config);
     if (
-      BotStore.scopeRevision(profile) !== watch.scope ||
+      watchScope(profile, watch.config) !== watch.scope ||
       watch.mail.length !== watch.config.accounts.length ||
       watch.mail.some((box, i) => box.address !== watch.config.accounts[i]) ||
       !MailChecks.allowedAccounts(profile, watch.config)
@@ -535,7 +539,7 @@ export const make = Effect.fn("BotWatches.make")(function* () {
       profile.archived ||
       detached ||
       watch.paused ||
-      watch.scope !== BotStore.scopeRevision(profile)
+      watch.scope !== watchScope(profile, watch.config)
     ) {
       yield* FiberMap.remove(workers, id);
       previews.delete(id);
@@ -559,10 +563,12 @@ export const make = Effect.fn("BotWatches.make")(function* () {
   const configure = Effect.fn("BotWatches.configure")(function* (
     profile: BotStore.Profile,
     boardId?: string,
+    slackOnly = false,
   ) {
     for (const watch of watches.values()) {
       if (
         watch.botId !== profile.id ||
+        (slackOnly && !(watch.config.kind === "project" && watch.config.includeSlack)) ||
         (boardId && WatchState.watchBoard(watch.config) !== boardId)
       )
         continue;
@@ -572,7 +578,21 @@ export const make = Effect.fn("BotWatches.make")(function* () {
   const start = Effect.gen(function* () {
     for (const watch of yield* disk.read()) watches.set(watch.watchId, watch);
     if (watches.size) {
-      for (const profile of (yield* store.read()).profiles) yield* configure(profile);
+      for (const profile of (yield* store.read()).profiles) {
+        if (BotStore.isLegacySlack(profile)) {
+          const before = BotStore.scopeRevision(profile, true);
+          for (const watch of watches.values()) {
+            if (
+              watch.botId === profile.id &&
+              watch.scope === before &&
+              watch.config.kind === "project" &&
+              !watch.config.includeSlack
+            )
+              watches.set(watch.watchId, { ...watch, scope: BotStore.scopeRevision(profile) });
+          }
+        }
+        yield* configure(profile);
+      }
     }
   }).pipe(
     Effect.catch(() => {
@@ -611,8 +631,8 @@ export const make = Effect.fn("BotWatches.make")(function* () {
       return yield* store.write.withPermit(
         Effect.gen(function* () {
           const current = yield* profileFor(botId, config);
-          const scope = BotStore.scopeRevision(current);
-          if (duplicate() || scope !== BotStore.scopeRevision(profile)) return yield* stale();
+          const scope = watchScope(current, config);
+          if (duplicate() || scope !== watchScope(profile, config)) return yield* stale();
           yield* persist(watchId, {
             botId,
             watchId,
@@ -661,7 +681,7 @@ export const make = Effect.fn("BotWatches.make")(function* () {
             watch.config.kind !== "project" ||
             !watch.config.projects.length ||
             watch.paused ||
-            BotStore.scopeRevision(profile) !== watch.scope
+            watchScope(profile, watch.config) !== watch.scope
           )
             return yield* invalid();
           const before = feeds.get(watchId);
@@ -734,7 +754,7 @@ export const make = Effect.fn("BotWatches.make")(function* () {
     const watch = watches.get(ref.watchId);
     if (
       watch?.botId !== profile.id ||
-      watch.scope !== BotStore.scopeRevision(profile) ||
+      watch.scope !== watchScope(profile, watch.config) ||
       watch.config.modelSelection.instanceId !== instanceId
     )
       return yield* stale();

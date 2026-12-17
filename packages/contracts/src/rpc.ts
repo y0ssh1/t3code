@@ -1,5 +1,7 @@
 import {
   BoardRef,
+  BoardMatchInput,
+  BoardMatches,
   BoardItemDetail,
   BoardItemInput,
   BoardDirectory,
@@ -781,6 +783,7 @@ export const WS_METHODS = {
   boardsList: "boards.list",
   boardsRead: "boards.read",
   boardsItem: "boards.item",
+  boardsMatch: "boards.match",
   boardsChange: "boards.change",
   boardsSetStatus: "boards.setStatus",
   boardsOpen: "boards.open",
@@ -1637,6 +1640,11 @@ const WsBoardsReadRpc = Rpc.make(WS_METHODS.boardsRead, {
   success: BotProject,
   error: BotRpcError,
   stream: true,
+});
+const WsBoardsMatchRpc = Rpc.make(WS_METHODS.boardsMatch, {
+  payload: BoardMatchInput,
+  success: BoardMatches,
+  error: BotRpcError,
 });
 const WsBoardsItemRpc = Rpc.make(WS_METHODS.boardsItem, {
   payload: BoardItemInput,
@@ -2855,6 +2863,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsBoardsListRpc,
   WsBoardsReadRpc,
   WsBoardsItemRpc,
+  WsBoardsMatchRpc,
   WsBoardsChangeRpc,
   WsBoardsSetStatusRpc,
   WsBoardsOpenRpc,

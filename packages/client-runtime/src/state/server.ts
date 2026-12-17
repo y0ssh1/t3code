@@ -1980,6 +1980,11 @@ export function createServerEnvironmentAtoms<R, E>(
     },
   });
 
+  const board = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+    label: "environment-data:board",
+    tag: WS_METHODS.boardsRead,
+  });
+
   return {
     configValueAtom,
     runStorageCleanup: createEnvironmentRpcCommand(runtime, {
@@ -2568,9 +2573,13 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:boards",
       tag: WS_METHODS.boardsList,
     }),
-    board: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
-      label: "environment-data:board",
-      tag: WS_METHODS.boardsRead,
+    board,
+    boardMatches: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:board:matches",
+      tag: WS_METHODS.boardsMatch,
+      refreshTrigger: ({ environmentId, input }) =>
+        board({ environmentId, input: { boardId: input.boardId } }),
+      staleTimeMs: 30_000,
     }),
     boardItem: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:board:item",

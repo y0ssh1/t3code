@@ -168,6 +168,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.boardsList]: AuthOrchestrationOperateScope,
   [WS_METHODS.boardsRead]: AuthOrchestrationOperateScope,
   [WS_METHODS.boardsItem]: AuthOrchestrationOperateScope,
+  [WS_METHODS.boardsMatch]: AuthOrchestrationOperateScope,
   [WS_METHODS.botsList]: AuthOrchestrationOperateScope,
   [WS_METHODS.botsGmailAccounts]: AuthOrchestrationOperateScope,
   [WS_METHODS.botsDriveAccounts]: AuthOrchestrationOperateScope,

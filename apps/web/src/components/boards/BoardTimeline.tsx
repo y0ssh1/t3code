@@ -1,371 +1,446 @@
 import {
   boardCalendarDate,
+  boardDate,
+  boardDateFields,
   boardDay,
-  boardSchedule,
   boardTimeWindow,
-  type BoardTimeScale,
 } from "@t3tools/client-runtime/state/boards";
-import type { BotProjectItem } from "@t3tools/contracts";
+import { type BoardGroup } from "@t3tools/shared/boardViews";
+import {
+  BoardZoom,
+  type BoardField,
+  type BoardViewSpec,
+  type BotProjectItem,
+} from "@t3tools/contracts";
 import { T, useGT, useLocale } from "gt-react";
 import {
-  BotIcon,
+  ArrowDownIcon,
+  ArrowUpIcon,
+  CalendarDaysIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   CircleAlertIcon,
-  CircleDashedIcon,
-  ListChecksIcon,
+  CircleDotIcon,
+  MilestoneIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
-import { Toggle, ToggleGroup } from "../ui/toggle-group";
-
-type Scheduled = ReturnType<typeof boardSchedule>[number];
+import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { GroupLabel, ItemButton, ItemIcon, ItemTitle, groupOffsets } from "./BoardCells";
+import { DateFields } from "./BoardViewEditor";
 
 export function BoardTimeline({
-  items,
+  view,
+  fields,
+  groups,
   today,
-  colorFor,
   hasFinding,
   onOpen,
+  onChange,
 }: {
-  items: readonly BotProjectItem[];
+  view: BoardViewSpec;
+  fields: readonly BoardField[];
+  groups: readonly BoardGroup[];
   today: string;
-  colorFor: (item: BotProjectItem) => string;
   hasFinding: (item: BotProjectItem) => boolean;
   onOpen: (item: BotProjectItem) => void;
+  onChange: (view: BoardViewSpec) => void;
 }) {
   const gt = useGT();
   const locale = useLocale();
-  const [scale, setScale] = useState<BoardTimeScale>("weeks");
-  const [offset, setOffset] = useState(0);
-  const rows = boardSchedule(items);
+  const scroll = useRef<HTMLDivElement>(null);
+  const titles = useRef<HTMLDivElement>(null);
   const now = boardDay(today)!;
-  const { start, end, ticks, focus } = boardTimeWindow(rows, now, scale, offset);
-  const firstUnscheduled = rows.findIndex((r) => r.from === null);
-  const visible = rows.length > 0 && firstUnscheduled !== 0;
-  const span = end - start;
-  const days = scale === "days";
-  const months = scale === "all" && span > 84;
+  const [anchor, setAnchor] = useState<number>();
+  const { start: fromField, end: toField } = boardDateFields(view, fields);
+  const zoom = view.zoom ?? "quarter";
+  const labels = { month: gt`Month`, quarter: gt`Quarter`, year: gt`Year`, all: gt`All dates` };
+  const fit = zoom === "all";
+  const [availableWidth, setAvailableWidth] = useState(720);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Fit the calendar to the actual space left by the frozen title column.
+  useLayoutEffect(() => {
+    const pane = scroll.current;
+    const column = titles.current;
+    if (!fit || !pane || !column) return;
+    const measure = () => setAvailableWidth(Math.max(1, pane.clientWidth - column.offsetWidth));
+    measure();
+    return observeResize([pane, column], measure);
+  }, [fit]);
+  const markers = view.markers !== false;
+  const iterations = fields.find((f) => f.iterations?.length)?.iterations;
+  const sprints = markers && zoom !== "year" && !fit ? iterations : undefined;
+  const dates = groups.map((group) => {
+    const rows = group.items.map((item) => {
+      const from = boardDate(item, fromField, false);
+      const to = boardDate(item, toField, true);
+      const reversed = from !== null && to !== null && from > to;
+      return { item, from: reversed ? to : (from ?? to), to: to ?? from, reversed };
+    });
+    const dated = rows.filter((row) => row.from !== null && row.to !== null);
+    const first = dated.length ? Math.min(...dated.map((r) => r.from!)) : null;
+    const last = dated.length ? Math.max(...dated.map((r) => r.to!)) : null;
+    return { group, rows, first, last };
+  });
+  const { start, end, focus, months, ticks, monthly, step } = boardTimeWindow(
+    dates.map(({ first, last }) => ({ from: first, to: last })),
+    now,
+    zoom,
+    anchor,
+  );
+  const scale = fit ? availableWidth / (end - start) : { month: 38, quarter: 17, year: 4 }[zoom];
+  const width = (end - start) * scale;
+  const x = (day: number) => (day - start) * scale;
+  const monthFormat = new Intl.DateTimeFormat(locale, {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
   const range = new Intl.DateTimeFormat(locale, {
     year: "numeric",
     month: "short",
     day: "numeric",
     timeZone: "UTC",
   });
-  const tick = new Intl.DateTimeFormat(locale, {
-    ...(months
-      ? ({ month: "short" } as const)
-      : days
-        ? ({ day: "numeric" } as const)
-        : ({ month: "numeric", day: "numeric" } as const)),
-    timeZone: "UTC",
-  });
-  const short = new Intl.DateTimeFormat(locale, {
-    month: "short",
-    day: "numeric",
-    timeZone: "UTC",
-  });
-  const percent = (day: number) => ((day - start) / span) * 100;
-  const grid = `linear-gradient(to right, ${ticks
-    .map((day) => {
-      const x = percent(day);
-      return `transparent ${x}%, var(--border) ${x}% calc(${x}% + 1px), transparent calc(${x}% + 1px)`;
-    })
-    .join(", ")})`;
-  const showToday = now >= start && now < end;
-  const move = (direction: number) => setOffset(offset + direction * span);
-  const changeScale = (value: string | undefined) => {
-    if (value === "days" || value === "weeks" || value === "all") {
-      if (value === "all") setOffset(0);
-      setScale(value);
-    }
+  const dateLabel = (from: number, to: number) =>
+    range.formatRange(boardCalendarDate(from), boardCalendarDate(to));
+  const grid = monthly
+    ? `linear-gradient(to right, ${months.map((day) => `transparent ${x(day)}px, var(--border) ${x(day)}px ${x(day) + 1}px, transparent ${x(day) + 1}px`).join(", ")})`
+    : `repeating-linear-gradient(to right,var(--border) 0 1px,transparent 1px ${step * scale}px)`;
+  const center = (day: number) => {
+    const pane = scroll.current;
+    if (pane)
+      pane.scrollLeft = x(day) - (pane.clientWidth - (titles.current?.clientWidth ?? 0)) * 0.32;
   };
-  const year = boardCalendarDate(now).getUTCFullYear();
-  const dateLabel = ({ item, from, to, reversed }: Scheduled) => {
-    if (reversed) return gt`Start is after the review date`;
-    if (from === null || to === null) return gt`Unscheduled`;
-    const first = boardCalendarDate(from);
-    const last = boardCalendarDate(to);
-    const format =
-      first.getUTCFullYear() === year && last.getUTCFullYear() === year ? short : range;
-    if (!item.start) return gt`Review ${{ date: format.format(last) }}`;
-    if (!item.target) return gt`Start ${{ date: format.format(first) }}`;
-    return format.formatRange(first, last);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Keep the focused date visible when the calendar grid changes scale.
+  useLayoutEffect(() => {
+    const pane = scroll.current;
+    if (pane)
+      pane.scrollLeft =
+        (focus - start) * scale - (pane.clientWidth - (titles.current?.clientWidth ?? 0)) * 0.32;
+  }, [focus, start, scale]);
+  const move = (direction: number) => {
+    const pane = scroll.current;
+    if (!pane) return;
+    const available = pane.clientWidth - (titles.current?.clientWidth ?? 0);
+    const next = pane.scrollLeft + direction * available * 0.8;
+    if (next >= 0 && next <= pane.scrollWidth - pane.clientWidth) pane.scrollLeft = next;
+    else setAnchor(Math.round(start + (next + available * 0.32) / scale));
   };
+  const sortedByStart = fromField && view.sort[0]?.field === fromField.name;
+  const descending = sortedByStart && view.sort[0]?.direction === "DESC";
+  const shown = (from: number | null, to: number | null) =>
+    from !== null && to !== null && to >= start && from < end;
+  const bar = (from: number, to: number) => ({
+    left: Math.max(0, x(from)),
+    width: Math.max(4, Math.min(width, x(to + 1)) - Math.max(0, x(from))),
+  });
+  const offsets = groupOffsets(groups);
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2">
-      {visible && (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                if (scale === "all") setScale("weeks");
-                setOffset(now - focus);
-              }}
-            >
-              <T>Today</T>
-            </Button>
-            {scale !== "all" && (
-              <>
-                <Button
-                  size="icon-sm"
-                  variant="ghost"
-                  aria-label={gt`Previous period`}
-                  onClick={() => move(-1)}
-                >
-                  <ChevronLeftIcon />
-                </Button>
-                <Button
-                  size="icon-sm"
-                  variant="ghost"
-                  aria-label={gt`Next period`}
-                  onClick={() => move(1)}
-                >
-                  <ChevronRightIcon />
-                </Button>
-              </>
-            )}
-            <span className="text-sm font-medium tabular-nums" aria-live="polite">
-              {range.formatRange(boardCalendarDate(start), boardCalendarDate(end - 1))}
-            </span>
-          </div>
-          <ToggleGroup
-            aria-label={gt`Time scale`}
-            value={[scale]}
-            onValueChange={([v]) => changeScale(v)}
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex shrink-0 flex-wrap items-center justify-end gap-1 pb-2">
+        {iterations?.length && zoom !== "year" && !fit ? (
+          <Button
+            size="xs"
+            variant={markers ? "ghost" : "ghost-muted"}
+            aria-pressed={markers}
+            onClick={() => onChange({ ...view, markers: !markers })}
           >
-            <Toggle value="days">
-              <T>Days</T>
-            </Toggle>
-            <Toggle value="weeks">
-              <T>Weeks</T>
-            </Toggle>
-            <Toggle value="all">
-              <T>All dates</T>
-            </Toggle>
-          </ToggleGroup>
-        </div>
-      )}
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-xl border border-border/80 [--labels:clamp(17rem,38%,28rem)]">
-        {visible && (
-          <div className="sticky top-0 z-10 flex items-center border-b bg-background text-xs text-muted-foreground">
-            <div className="hidden w-(--labels) shrink-0 items-center justify-between gap-1 px-3 @2xl/boards:flex">
-              <span className="font-medium text-foreground">
-                <T>Project items</T> · {items.length}
-              </span>
-              <span className="flex items-center gap-2">
-                <span className="size-2 rotate-45 rounded-xs bg-muted-foreground" />
-                {gt({ context: "project timeline marker" })`Review date`}
+            <MilestoneIcon />
+            <T>Markers</T>
+          </Button>
+        ) : null}
+        {fromField && (
+          <Button
+            size="xs"
+            variant="ghost-muted"
+            onClick={() => {
+              const rest = view.sort.filter((s) => s.field !== fromField.name);
+              onChange({
+                ...view,
+                sort: descending
+                  ? rest
+                  : [
+                      { field: fromField.name, direction: sortedByStart ? "DESC" : "ASC" } as const,
+                      ...rest,
+                    ].slice(0, 10),
+              });
+            }}
+          >
+            {sortedByStart && (descending ? <ArrowDownIcon /> : <ArrowUpIcon />)}
+            {fromField.name}
+          </Button>
+        )}
+        <Popover>
+          <PopoverTrigger render={<Button size="xs" variant="ghost-muted" />}>
+            <CalendarDaysIcon />
+            <T>Date fields</T>
+          </PopoverTrigger>
+          <PopoverPopup align="end">
+            <div className="w-64 max-w-full">
+              <DateFields view={view} fields={fields} change={onChange} />
+            </div>
+          </PopoverPopup>
+        </Popover>
+        <Select
+          value={zoom}
+          onValueChange={(value) => {
+            if (value) onChange({ ...view, zoom: value });
+          }}
+        >
+          <SelectTrigger variant="ghost" size="sm" aria-label={gt`Time scale`}>
+            <SelectValue>{labels[zoom]}</SelectValue>
+          </SelectTrigger>
+          <SelectPopup>
+            {BoardZoom.literals.map((z) => (
+              <SelectItem key={z} value={z}>
+                {labels[z]}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+        <Button
+          size="xs"
+          variant="ghost"
+          onClick={() => {
+            if (fit) onChange({ ...view, zoom: "quarter" });
+            setAnchor(now);
+            center(now);
+          }}
+        >
+          <T>Today</T>
+        </Button>
+        <Button
+          variant="ghost-muted"
+          size="icon-xs"
+          disabled={fit}
+          onClick={() => move(-1)}
+          aria-label={gt`Previous period`}
+        >
+          <ChevronLeftIcon />
+        </Button>
+        <Button
+          variant="ghost-muted"
+          size="icon-xs"
+          disabled={fit}
+          onClick={() => move(1)}
+          aria-label={gt`Next period`}
+        >
+          <ChevronRightIcon />
+        </Button>
+      </div>
+      <div
+        ref={scroll}
+        className="min-h-0 flex-1 overflow-auto overscroll-contain rounded-lg border border-border/80 [--titles:clamp(11rem,34cqw,32rem)] @max-sm/boards:[--titles:45cqw]"
+      >
+        <div
+          className="relative isolate min-h-full bg-muted/25"
+          style={{ width: `calc(var(--titles) + ${width}px)` }}
+        >
+          <div
+            className="pointer-events-none absolute inset-y-0 right-0 left-(--titles) opacity-60"
+            style={{ backgroundImage: grid }}
+          />
+          {now >= start && now < end && (
+            <div
+              className="pointer-events-none absolute inset-y-0 w-px bg-destructive/70"
+              style={{ left: `calc(var(--titles) + ${x(now) + scale / 2}px)` }}
+            />
+          )}
+          <div className="pointer-events-none absolute inset-0">
+            <div className="sticky left-0 h-full w-(--titles) border-r border-border bg-background" />
+          </div>
+          <div className="sticky top-0 z-30 flex border-b-2 border-border bg-background">
+            <div
+              ref={titles}
+              className="sticky left-0 z-20 flex w-(--titles) shrink-0 flex-col justify-end gap-1 border-r border-border bg-background px-3 py-2 text-xs text-muted-foreground after:absolute after:inset-x-0 after:top-full after:h-1 after:border-t-2 after:border-border after:bg-background"
+            >
+              <span className="truncate font-medium">{view.groupBy ?? gt`Title`}</span>
+              <span className="truncate">
+                {fromField?.name} {fromField && toField && "→"} {toField?.name}
               </span>
             </div>
-            <div className="relative h-10 min-w-0 flex-1 tabular-nums">
-              {ticks.map((day, i) => {
-                const next = ticks[i + 1] ?? end;
-                const active = now >= day && now < next;
-                return (
-                  <span
+            <div className="min-w-0 flex-1 text-xs text-muted-foreground tabular-nums">
+              <div className="relative h-8">
+                {months.map((day, i) => (
+                  <div
                     key={day}
-                    className={cn(
-                      "absolute inset-y-0 flex items-center justify-center overflow-hidden border-l border-border/65 text-xs whitespace-nowrap",
-                      active && "bg-primary/5 font-medium text-foreground",
-                    )}
-                    style={{ left: `${percent(day)}%`, width: `${percent(next) - percent(day)}%` }}
-                    aria-label={range.format(boardCalendarDate(day))}
+                    className="absolute inset-y-0 flex items-center overflow-clip px-2 whitespace-nowrap"
+                    style={bar(day, (months[i + 1] ?? end) - 1)}
                   >
-                    <span className={cn(ticks.length > 8 && i % 2 && "hidden @4xl/boards:inline")}>
-                      {tick.format(boardCalendarDate(day))}
+                    <span className="sticky left-[calc(var(--titles)+0.5rem)]">
+                      {monthFormat.format(boardCalendarDate(day))}
                     </span>
-                  </span>
-                );
-              })}
-              {showToday && (
-                <span
-                  className="absolute bottom-0 size-2 -translate-x-1/2 translate-y-1/2 rounded-full bg-primary"
-                  style={{ left: `${percent(now + 0.5)}%` }}
-                  aria-label={gt`Today`}
-                />
+                  </div>
+                ))}
+              </div>
+              {sprints && (
+                <div className="relative h-6">
+                  {sprints.map((it) => {
+                    const day = boardDay(it.startDate);
+                    if (day === null || !shown(day, day + it.duration - 1)) return null;
+                    return (
+                      <span
+                        key={it.startDate}
+                        className="absolute truncate border-l border-border px-2 font-medium"
+                        style={bar(day, day + it.duration - 1)}
+                      >
+                        {it.title}
+                      </span>
+                    );
+                  })}
+                </div>
               )}
+              <div className="relative h-7">
+                {ticks.map((day) => {
+                  if (x(day) < 9 || x(day) > width - 9) return null;
+                  const date = boardCalendarDate(day);
+                  return (
+                    <span
+                      key={day}
+                      className="absolute inset-y-0 flex -translate-x-1/2 items-center justify-center whitespace-nowrap after:absolute after:-bottom-1 after:size-1.5 after:rounded-full after:border after:border-muted-foreground after:bg-background"
+                      style={{ left: x(day) }}
+                    >
+                      {monthly ? date.getUTCMonth() + 1 : date.getUTCDate()}
+                    </span>
+                  );
+                })}
+                {now >= start && now < end && (
+                  <span
+                    className="absolute -bottom-1 size-2 -translate-x-1/2 rounded-full bg-destructive"
+                    aria-label={gt`Today`}
+                    style={{ left: x(now) + scale / 2 }}
+                  />
+                )}
+              </div>
             </div>
           </div>
-        )}
-        {rows.map((row, index) => {
-          const { item, from, to } = row;
-          const color = colorFor(item);
-          const info = item.preview;
-          const dates = dateLabel(row);
-          const outside = from !== null && to !== null && (to < start || from >= end);
-          const details = [
-            item.issue ? `#${item.issue.number}` : gt`Draft`,
-            item.status ?? gt`No status`,
-            info?.epic,
-            info?.assignees.length
-              ? info.assignees.map((name) => "@" + name).join(", ")
-              : item.candidate && gt`Candidate ${{ name: item.candidate }}`,
-          ]
-            .filter(Boolean)
-            .join(" · ");
-          return (
-            <div key={item.id}>
-              {index === firstUnscheduled && (
-                <h3 className="border-y bg-muted/40 px-3 py-2 text-xs font-medium text-muted-foreground">
-                  <T>Unscheduled</T> · {rows.length - index}
-                </h3>
-              )}
-              <button
-                type="button"
-                className="group flex w-full cursor-pointer flex-col border-b border-border/55 text-left hover:bg-muted/45 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-inset focus-visible:outline-none @2xl/boards:flex-row"
-                onClick={() => onOpen(item)}
-              >
-                <span
-                  className={cn(
-                    "flex min-w-0 flex-col gap-1 px-3 py-2.5",
-                    from !== null && "shrink-0 @2xl/boards:w-(--labels)",
-                  )}
+          {dates.map(({ group, rows, first, last }, groupIndex) => {
+            const entries = rows.map(({ item, from, to, reversed }, index) => {
+              const label =
+                from === null || to === null
+                  ? gt`Unscheduled`
+                  : reversed
+                    ? gt`Start is after the review date`
+                    : dateLabel(from, to);
+              const account = item.preview?.assignees[0];
+              const offscreen = from !== null && to !== null && !shown(from, to);
+              const number = offsets[groupIndex]! + index + 1;
+              return (
+                <div
+                  key={item.id}
+                  className="group/row relative flex h-11 border-b border-border/70 hover:bg-muted/50"
                 >
-                  <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                    <span className={cn("size-2 shrink-0 rounded-full", color)} />
-                    <span className="min-w-0 truncate">{details}</span>
-                    {hasFinding(item) && (
-                      <BotIcon
-                        aria-label={gt`Needs attention`}
-                        className="size-3.5 shrink-0 text-primary"
-                      />
-                    )}
-                    {!!info?.total && (
-                      <span className="ml-auto inline-flex shrink-0 items-center gap-1 text-2xs tabular-nums">
-                        <ListChecksIcon className="size-3.5" />
-                        {info.completed}/{info.total}
-                      </span>
-                    )}
-                  </span>
-                  <span
-                    className={cn(
-                      "line-clamp-2 text-sm leading-snug font-medium wrap-anywhere",
-                      item.issue?.closed && "text-muted-foreground",
-                    )}
+                  <ItemButton
+                    onClick={() => onOpen(item)}
+                    item={item}
+                    fields={fields}
+                    period={label}
+                    className="sticky left-0 z-10 w-(--titles) shrink-0 cursor-pointer border-r border-border bg-background text-left group-hover/row:bg-muted"
                   >
-                    {item.title}
-                  </span>
-                  {info?.summary && (
-                    <span className="line-clamp-2 text-xs text-muted-foreground wrap-anywhere">
-                      {info.summary}
-                    </span>
-                  )}
-                  {info?.nextTask && (
-                    <span className="flex items-center gap-1.5 text-xs text-foreground/80">
-                      <CircleDashedIcon className="size-3.5 shrink-0" />
-                      <span className="shrink-0 font-medium">
-                        <T>Next task</T>
-                      </span>
-                      <span className="truncate">{info.nextTask}</span>
-                    </span>
-                  )}
-                </span>
-                {from !== null && to !== null && (
-                  <span className="relative min-h-12 min-w-0 flex-1 overflow-hidden @max-2xl/boards:border-t @max-2xl/boards:border-dashed @max-2xl/boards:border-border/50">
-                    <span
-                      aria-hidden
-                      className="absolute inset-0 opacity-60"
-                      style={{ backgroundImage: grid }}
-                    />
-                    {showToday && (
-                      <span
-                        aria-hidden
-                        className="absolute inset-y-0 w-px bg-primary/55"
-                        style={{ left: `${percent(now + 0.5)}%` }}
-                      />
-                    )}
-                    {outside ? (
-                      <span
+                    <ItemTitle item={item} number={number} attention={hasFinding(item)} />
+                  </ItemButton>
+                  <div className={cn("relative flex-1", fit && "overflow-clip")}>
+                    {from !== null && to !== null && !offscreen ? (
+                      <ItemButton
+                        onClick={() => onOpen(item)}
+                        item={item}
+                        fields={fields}
+                        period={label}
                         className={cn(
-                          "absolute inset-y-0 inline-flex items-center gap-1 px-2 text-xs text-muted-foreground",
-                          to < start ? "left-0" : "right-0",
+                          "absolute top-1.5 flex h-8 cursor-pointer items-center rounded-md border border-foreground/20 bg-background text-left text-sm shadow-sm hover:border-primary/60 focus-visible:outline-2 focus-visible:outline-ring",
+                          from === to && "min-w-7",
+                          reversed && "border-warning",
                         )}
+                        style={bar(from, to)}
                       >
-                        {to < start && <ChevronLeftIcon className="size-3.5" />}
-                        {dates}
-                        {from >= end && <ChevronRightIcon className="size-3.5" />}
-                      </span>
+                        <span className="sticky left-[calc(var(--titles)+0.25rem)] inline-flex w-max max-w-[min(30rem,48cqw)] shrink-0 items-center gap-1.5 px-2 text-muted-foreground">
+                          {reversed ? (
+                            <CircleAlertIcon className="size-4 shrink-0 text-warning" />
+                          ) : (
+                            <ItemIcon item={item} />
+                          )}
+                          <span className="min-w-0 truncate">
+                            {item.title}
+                            {item.issue && " #" + item.issue.number}
+                          </span>
+                          {account && (
+                            <span
+                              aria-label={"@" + account}
+                              className="grid size-5 shrink-0 place-items-center rounded-full bg-primary/15 text-2xs font-medium text-primary"
+                            >
+                              {account.slice(0, 1).toUpperCase()}
+                            </span>
+                          )}
+                        </span>
+                      </ItemButton>
                     ) : (
-                      <TimeMark row={row} start={start} end={end} color={color} dates={dates} />
+                      <div className="sticky left-[calc(var(--titles)+0.5rem)] flex h-full w-fit items-center">
+                        {offscreen && from !== null ? (
+                          <Button
+                            variant="ghost-muted"
+                            size="xs"
+                            onClick={() => {
+                              setAnchor(from);
+                              center(from);
+                            }}
+                          >
+                            {label}
+                          </Button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => onOpen(item)}
+                            className="flex cursor-pointer items-center gap-1.5 px-1 text-xs text-muted-foreground hover:text-foreground"
+                          >
+                            <CircleDotIcon className="size-3" />
+                            <T>Unscheduled</T>
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            });
+            if (!view.groupBy) return entries;
+            return (
+              <details
+                key={group.name ?? ""}
+                open
+                className="group/section border-b-8 border-background"
+              >
+                <summary className="relative flex h-12 cursor-pointer list-none border-y border-border bg-muted/25 text-left">
+                  <span className="sticky left-0 z-10 block w-(--titles) shrink-0 border-r border-border bg-background [&_svg]:-rotate-90 group-open/section:[&_svg]:rotate-0">
+                    <GroupLabel group={group} field={view.groupBy} collapsed={false} />
+                  </span>
+                  <span className={cn("relative flex-1", fit && "overflow-clip")}>
+                    {first !== null && last !== null && shown(first, last) && (
+                      <SharedTooltipTrigger
+                        label={dateLabel(first, last)}
+                        render={
+                          <span
+                            className="absolute top-2 flex h-7 items-center rounded-full border-2 border-foreground/20 bg-background px-3 text-xs text-muted-foreground"
+                            style={bar(first, last)}
+                          />
+                        }
+                      >
+                        <span className="sticky left-[calc(var(--titles)+0.5rem)] whitespace-nowrap">
+                          {dateLabel(first, last)}
+                        </span>
+                      </SharedTooltipTrigger>
                     )}
                   </span>
-                )}
-              </button>
-            </div>
-          );
-        })}
+                </summary>
+                {entries}
+              </details>
+            );
+          })}
+        </div>
       </div>
     </div>
-  );
-}
-
-function TimeMark({
-  row,
-  start,
-  end,
-  color,
-  dates,
-}: {
-  row: Scheduled;
-  start: number;
-  end: number;
-  color: string;
-  dates: string;
-}) {
-  const { from, to, item, reversed } = row;
-  if (from === null || to === null) return null;
-  const left = Math.max(0, ((from - start) / (end - start)) * 100);
-  const right = Math.min(100, ((to + 1 - start) / (end - start)) * 100);
-  const center = (left + right) / 2;
-  const bar = item.start && item.target && !reversed && to > from;
-  const labelOnLeft = center > 50;
-  return (
-    <>
-      {bar ? (
-        <span
-          aria-hidden
-          className={cn(
-            "absolute top-1/2 h-3 -translate-y-1/2 rounded-full opacity-80 group-hover:opacity-100 @max-2xl/boards:top-8",
-            color,
-            from < start && "rounded-l-none",
-            to >= end && "rounded-r-none",
-          )}
-          style={{ left: `${left}%`, width: `${right - left}%` }}
-        />
-      ) : (
-        <span
-          aria-hidden
-          className={cn(
-            "absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 ring-2 ring-background",
-            color,
-            item.target ? "rotate-45 rounded-xs" : "rounded-full",
-          )}
-          style={{ left: `clamp(9px, ${center}%, 100% - 9px)` }}
-        />
-      )}
-      <span
-        className={cn(
-          "absolute flex max-w-[calc(100%-1rem)] items-center gap-1 text-xs whitespace-nowrap tabular-nums",
-          bar
-            ? "top-[calc(50%+10px)] -translate-x-1/2 @max-2xl/boards:top-1"
-            : "top-1/2 -translate-y-1/2",
-          reversed ? "text-warning" : "text-muted-foreground group-hover:text-foreground",
-        )}
-        style={
-          bar
-            ? { left: `clamp(6rem, ${center}%, 100% - 6rem)` }
-            : labelOnLeft
-              ? { right: `calc(${100 - center}% + 14px)` }
-              : { left: `calc(${center}% + 14px)` }
-        }
-      >
-        {reversed && <CircleAlertIcon className="size-3.5 shrink-0" />}
-        <span className="truncate">{dates}</span>
-      </span>
-    </>
   );
 }
