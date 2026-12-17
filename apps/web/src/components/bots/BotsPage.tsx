@@ -539,11 +539,8 @@ function BotDetail({
     insight?: typeof BotOpenInput.Type.insight,
     reviewModel?: ModelSelection,
   ) => {
-    const selected = alert
-      ? bot.slack?.modelSelection
-      : reviewModel && reviewModel.instanceId !== model?.instanceId
-        ? reviewModel
-        : model;
+    const watchModel = alert ? bot.slack?.modelSelection : reviewModel;
+    const selected = watchModel && watchModel.instanceId !== model?.instanceId ? watchModel : model;
     if (!allowed || busy || !selected) return;
     setBusy(true);
     const prompt = insight

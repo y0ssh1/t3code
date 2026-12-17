@@ -2,6 +2,8 @@
 
 Open **Bots** from the sidebar or use **Open bots** in the command palette. Select the server that has your connections, then choose **New bot**. Give the bot a name and a purpose. Choose **Bot context** to inspect its sources, workspace, purpose and memory. **Ask bot** opens a T3 thread with this context. Nothing runs until you send a message. **Check mail once** and **Check project once** open a thread and run one check.
 
+Slack and Gmail use each watch’s model for automatic reviews and **Review now with AI**. When you choose **Investigate in a thread**, a new thread uses the model selected at the top of the bot page. If that model uses a different connection, T3 keeps the watch’s model and connection. Reopening a thread keeps its current model.
+
 ## Keep requests separate
 
 - For email, choose **Gmail accounts** and select the mailboxes you want to review together. If you use multiple local Codex connections, choose one first. The picker reads connected account names and addresses without opening mail or starting a model turn. You can also choose **Enter manually** and paste comma-separated addresses.
