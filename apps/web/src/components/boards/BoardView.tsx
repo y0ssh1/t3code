@@ -12,10 +12,15 @@ import {
   type EnvironmentId,
   type ProjectBoard,
 } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
 import {
   BotIcon,
   CalendarDaysIcon,
+  ChartGanttIcon,
+  CircleDashedIcon,
+  ListChecksIcon,
+  MessageSquareIcon,
   CircleCheckIcon,
   CircleDotIcon,
   FilePenIcon,
@@ -24,6 +29,8 @@ import {
   RefreshCwIcon,
 } from "lucide-react";
 import { useRef, useState } from "react";
+import { useLocalStorage } from "~/hooks/useLocalStorage";
+import { useNowMinute } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
 import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
@@ -31,9 +38,12 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { BoardItem } from "./BoardItem";
+import { BoardTimeline } from "./BoardTimeline";
 import type { SelectBoard } from "./BoardsPage";
 
+const viewMode = Schema.Literals(["board", "timeline", "list"]);
 const colors: Readonly<Record<string, string>> = {
   BLUE: "bg-blue-500",
   GREEN: "bg-emerald-500",
@@ -50,12 +60,14 @@ export function BoardView({
   board,
   directory,
   itemId,
+  view: requestedView,
   select,
 }: {
   environmentId: EnvironmentId;
   board: ProjectBoard;
   directory: BoardDirectory;
   itemId: string | undefined;
+  view: typeof viewMode.Type | undefined;
   select: SelectBoard;
 }) {
   const gt = useGT();
@@ -67,7 +79,14 @@ export function BoardView({
   const canWrite = useAtomValue(serverEnvironment.setBoardStatus.permissionAtom(environmentId));
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<BoardFilter>("all");
-  const [list, setList] = useState(false);
+  const [epic, setEpic] = useState("");
+  const [savedView, saveView] = useLocalStorage(
+    `board.view.${environmentId}.${board.id}`,
+    "board",
+    viewMode,
+  );
+  const view = requestedView ?? savedView;
+  const list = view === "list";
   const dragging = useRef<BotProjectItem | null>(null);
   const [hover, setHover] = useState<string | null>();
   const [move, setMove] = useState<{
@@ -78,17 +97,46 @@ export function BoardView({
   const project = query.data;
   const writable = !!(canWrite && project?.canUpdate && project.statuses?.length && !query.error);
   const findings = boardFindings(board, watches.data ?? []);
-  const columns = project ? boardColumns(project, findings, search, filter) : [];
+  const epics = [
+    ...new Set(project?.items.flatMap((i) => (i.preview?.epic ? [i.preview.epic] : []))),
+  ];
+  const currentEpic = epics.includes(epic) ? epic : "";
+  const columns = project ? boardColumns(project, findings, search, filter, currentEpic) : [];
   const count = columns.reduce((sum, c) => sum + c.items.length, 0);
   const selected = project?.items.find((i) => i.id === itemId);
   const labels = { all: gt`All items`, open: gt`Open`, attention: gt`Needs attention` };
-  const today = new Intl.DateTimeFormat("sv-SE").format(query.dataUpdatedAt);
+  const today = new Intl.DateTimeFormat("sv-SE").format(new Date(useNowMinute() + "Z"));
   const forItem = (item: BotProjectItem) =>
     (item.issue ? findings.get(botIssueUrl(item.issue)) : null) ?? [];
   return (
     <>
       <div className="flex flex-wrap items-center gap-2 pb-3">
-        <div className="min-w-36 flex-1 @2xl/boards:max-w-sm">
+        <div className="max-w-full overflow-x-auto @max-xl/boards:order-first">
+          <ToggleGroup
+            aria-label={gt`Project view`}
+            value={[view]}
+            onValueChange={([v]) => {
+              if (Schema.is(viewMode)(v)) {
+                saveView(v);
+                select({ board: board.id, view: v });
+              }
+            }}
+          >
+            <Toggle value="board" title={gt`Board view`}>
+              <KanbanIcon />
+              <T>Board</T>
+            </Toggle>
+            <Toggle value="timeline">
+              <ChartGanttIcon />
+              <T>Timeline</T>
+            </Toggle>
+            <Toggle value="list" title={gt`List view`}>
+              <ListIcon />
+              <T>List</T>
+            </Toggle>
+          </ToggleGroup>
+        </div>
+        <div className="min-w-24 flex-1 @2xl/boards:max-w-sm">
           <Input
             type="search"
             size="sm"
@@ -118,16 +166,28 @@ export function BoardView({
             ))}
           </SelectPopup>
         </Select>
-        <div className="ml-auto flex items-center gap-1">
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            onClick={() => setList(!list)}
-            aria-label={list ? gt`Board view` : gt`List view`}
-            title={list ? gt`Board view` : gt`List view`}
-          >
-            {list ? <KanbanIcon /> : <ListIcon />}
-          </Button>
+        {epics.length > 0 && (
+          <div className="min-w-0 max-w-52 @max-xl/boards:max-w-28">
+            <Select value={currentEpic} onValueChange={(v) => setEpic(v ?? "")}>
+              <SelectTrigger size="sm" variant="ghost" aria-label={gt`Epic`}>
+                <SelectValue>
+                  <span className="block truncate">{currentEpic || gt`All epics`}</span>
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup>
+                <SelectItem value="">
+                  <T>All epics</T>
+                </SelectItem>
+                {epics.map((label) => (
+                  <SelectItem key={label} value={label}>
+                    {label}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          </div>
+        )}
+        <div className="ml-auto flex items-center gap-1 @max-xl/boards:order-first">
           <Button
             size="icon-sm"
             variant="ghost"
@@ -165,7 +225,21 @@ export function BoardView({
           <T>No matching items.</T>
         </p>
       )}
-      {count > 0 && (
+      {count > 0 && view === "timeline" && (
+        <BoardTimeline
+          items={columns.flatMap((c) => c.items)}
+          today={today}
+          colorFor={(item) =>
+            colors[columns.find((c) => c.status === item.status)?.color ?? "GRAY"] ?? colors.GRAY!
+          }
+          hasFinding={(item) => forItem(item).some((f) => !f.alert.done)}
+          onOpen={(item) => {
+            setMove(undefined);
+            select({ board: board.id, item: item.id });
+          }}
+        />
+      )}
+      {count > 0 && view !== "timeline" && (
         <div
           className={cn(
             "min-h-0 flex-1 overscroll-contain",
@@ -175,7 +249,8 @@ export function BoardView({
           )}
         >
           {columns.map(({ status, color, items }) => {
-            if (!items.length && (list || search.trim() || filter !== "all")) return null;
+            if (!items.length && (list || search.trim() || currentEpic || filter !== "all"))
+              return null;
             return (
               <section
                 key={status ?? ""}
@@ -303,6 +378,7 @@ function Card({
   today: string;
 }) {
   const issue = item.issue;
+  const preview = item.preview;
   const Icon = !issue ? FilePenIcon : issue.closed ? CircleCheckIcon : CircleDotIcon;
   const count = findings.filter((f) => !f.alert.done).length;
   const gt = useGT();
@@ -329,6 +405,9 @@ function Card({
         ) : (
           <T>Draft</T>
         )}
+        {preview?.epic && (
+          <span className="min-w-0 truncate text-foreground/70">· {preview.epic}</span>
+        )}
         {count > 0 && (
           <span className="ml-auto">
             <Badge variant="info">
@@ -346,23 +425,66 @@ function Card({
         )}
       >
         {item.title}
+        {preview?.summary && (
+          <span className="mt-1 line-clamp-2 text-xs leading-relaxed font-normal text-muted-foreground">
+            {preview.summary}
+          </span>
+        )}
+        {preview?.nextTask && (
+          <span className="mt-1.5 flex items-start gap-1.5 text-xs leading-relaxed font-normal text-foreground/80">
+            <CircleDashedIcon className="mt-0.5 size-3.5 shrink-0" />
+            <span className="line-clamp-2">
+              <span className="font-medium">
+                <T>Next task</T>
+              </span>{" "}
+              · {preview.nextTask}
+            </span>
+          </span>
+        )}
       </span>
-      {(item.target || item.candidate) && (
+      {item.start ||
+      item.target ||
+      item.candidate ||
+      preview?.assignees.length ||
+      preview?.total ||
+      preview?.comments ? (
         <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-          {item.target && (
+          {(item.target || item.start) && (
             <span
               className={cn(
                 "inline-flex items-center gap-1 tabular-nums",
-                !issue?.closed && item.target <= today && "text-warning",
+                !issue?.closed && item.target && item.target <= today && "text-warning",
               )}
             >
               <CalendarDaysIcon className="size-3.5" />
-              {item.target}
+              {item.target
+                ? gt`Review ${{ date: item.target }}`
+                : gt`Start ${{ date: item.start! }}`}
             </span>
           )}
-          {item.candidate && <span className="min-w-0 truncate">{item.candidate}</span>}
+          {preview?.assignees.length ? (
+            <span className="min-w-0 max-w-44 truncate">
+              {preview.assignees.map((login) => "@" + login).join(", ")}
+            </span>
+          ) : (
+            item.candidate && (
+              <span className="min-w-0 max-w-44 truncate">{gt`Candidate ${{ name: item.candidate }}`}</span>
+            )
+          )}
+          {!!preview?.total && (
+            <span className="inline-flex items-center gap-1 tabular-nums">
+              <ListChecksIcon aria-label={gt`Checklist`} className="size-3.5" />
+              {preview.completed}/{preview.total}
+            </span>
+          )}
+          {!!preview?.comments && (
+            <span className="inline-flex items-center gap-1 tabular-nums">
+              <MessageSquareIcon aria-label={gt`Comments`} className="size-3.5" />
+              {preview.comments}
+            </span>
+          )}
         </span>
-      )}
+      ) : null}
     </>
   );
 }

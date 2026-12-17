@@ -177,6 +177,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.pullRequestsSetLabels]: "pull-requests",
   [WS_METHODS.boardsList]: "bots",
   [WS_METHODS.boardsRead]: "bots",
+  [WS_METHODS.boardsItem]: "bots",
   [WS_METHODS.boardsChange]: "bots",
   [WS_METHODS.boardsSetStatus]: "bots",
   [WS_METHODS.boardsOpen]: "bots",

@@ -365,6 +365,26 @@ const boardItem = {
   ...BoardRef.fields,
   itemId: TrimmedNonEmptyString.check(Schema.isMaxLength(180)),
 };
+export const BoardItemInput = Schema.Struct({
+  ...boardItem,
+  before: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(1024))),
+});
+export type BoardItemInput = typeof BoardItemInput.Type;
+
+export const BoardItemDetail = Schema.Struct({
+  body: Schema.String,
+  comments: Schema.Array(
+    Schema.Struct({
+      url: Schema.String,
+      author: Schema.NullOr(Schema.String),
+      createdAt: IsoDateTime,
+      body: Schema.String,
+    }),
+  ),
+  older: Schema.NullOr(Schema.String),
+});
+export type BoardItemDetail = typeof BoardItemDetail.Type;
+
 export const BoardStatusChange = Schema.Struct({
   ...boardItem,
   previous: Schema.NullOr(Schema.String),
@@ -460,6 +480,17 @@ export const BotProjectItem = Schema.Struct({
   target: Schema.NullOr(Schema.String),
   status: Schema.NullOr(Schema.String),
   candidate: Schema.NullOr(Schema.String),
+  preview: Schema.optionalKey(
+    Schema.Struct({
+      summary: Schema.String,
+      nextTask: Schema.NullOr(Schema.String),
+      completed: Schema.Number,
+      total: Schema.Number,
+      epic: Schema.NullOr(Schema.String),
+      assignees: Schema.Array(Schema.String),
+      comments: Schema.Number,
+    }),
+  ),
   issue: Schema.NullOr(BotIssue),
 });
 export type BotProjectItem = typeof BotProjectItem.Type;

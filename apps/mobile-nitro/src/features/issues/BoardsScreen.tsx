@@ -1,5 +1,6 @@
 import { useAtomValue, useAtomRefresh } from "@effect/atom-react";
 import {
+  boardCommentExcerpt,
   boardList,
   boardIssueKey,
   boardThreadModel,
@@ -34,6 +35,9 @@ import { ButtonChip } from "../../ui/MenuChips.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useTheme } from "../../ui/theme.ts";
+import { useNowMinuteMs } from "../usage/UsageLimits.tsx";
+import { relativeTime } from "../home/threadRowStatus.ts";
+import { ForgeMarkdown } from "../forge/ForgeMarkdown.tsx";
 import { FilterChips } from "../forge/ForgeUI.tsx";
 import { IssueThreadLinks } from "./IssueScreen.tsx";
 
@@ -121,6 +125,7 @@ function Cards({ environmentId, board, directory, selector }: Scope & { selector
     board.botIds.length ? serverEnvironment.botWatches({ environmentId, input }) : idle,
   );
   const [search, setSearch] = useState("");
+  const [timeline, setTimeline] = useState(false);
   const [attention, setAttention] = useState(false);
   const [limit, setLimit] = useState(30);
   const [selected, setSelected] = useState<string>();
@@ -132,6 +137,7 @@ function Cards({ environmentId, board, directory, selector }: Scope & { selector
     search,
     attention,
     limit,
+    timeline,
   );
   const members = directory.bots.filter((b) => !b.archived && board.botIds.includes(b.id));
   return (
@@ -160,6 +166,18 @@ function Cards({ environmentId, board, directory, selector }: Scope & { selector
           </Text>
         )}
       </View>
+      <FilterChips
+        large
+        options={[
+          { value: "status", label: m(msg("Status")) },
+          { value: "timeline", label: m(msg("Timeline")) },
+        ]}
+        selected={timeline ? "timeline" : "status"}
+        onSelect={(value) => {
+          setTimeline(value === "timeline");
+          setLimit(30);
+        }}
+      />
       <View key="filters" layout={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
         <View
           layout={{ flex: 1, paddingLeft: 12, paddingRight: 12 }}
@@ -208,12 +226,16 @@ function Cards({ environmentId, board, directory, selector }: Scope & { selector
         </Text>
       )}
       {project &&
-        rows.map(({ item, entries, heading, needsAttention }) => {
-          const issue = item.issue;
+        rows.map(({ item, entries, heading, group, assignees, progress, needsAttention }) => {
+          const { issue, preview } = item;
           const expanded = item.id === selected;
           const details = [
-            item.target,
-            item.candidate,
+            item.start && m(msg`Start ${{ date: item.start }}`),
+            item.target && m(msg`Review ${{ date: item.target }}`),
+            assignees,
+            item.candidate && m(msg`Candidate ${{ name: item.candidate }}`),
+            progress && m(msg`Checklist ${{ progress }}`),
+            preview?.comments ? m(msg`Comments ${{ count: preview.comments }}`) : null,
             needsAttention ? m(msg("Needs attention")) : null,
           ]
             .filter(Boolean)
@@ -222,40 +244,75 @@ function Cards({ environmentId, board, directory, selector }: Scope & { selector
             <View key={item.id} layout={{ gap: 8 }}>
               {heading && (
                 <Text fontSize={17} fontWeight="semibold" color={theme.foreground}>
-                  {item.status ?? m(msg("No status"))}
+                  {timeline
+                    ? "●  " + (group ?? m(msg("Unscheduled")))
+                    : (group ?? m(msg("No status")))}
                 </Text>
               )}
-              <View style={{ background: theme.groupedCard, cornerRadius: 16 }}>
-                <Pressable
-                  onPress={() => setSelected(expanded ? undefined : item.id)}
-                  layout={{ gap: 6, padding: 16 }}
-                >
-                  <Text fontSize={13} color={theme.secondary}>
-                    {issue
-                      ? `${issue.repository}#${issue.number}${issue.closed ? " · " + m(msg("Closed")) : ""}`
-                      : m(msg("Draft"))}
-                  </Text>
-                  <Text fontSize={16} fontWeight="medium" color={theme.foreground}>
-                    {item.title}
-                  </Text>
-                  {!!details && (
-                    <Text fontSize={14} color={theme.secondary}>
-                      {details}
-                    </Text>
-                  )}
-                </Pressable>
-                {expanded && (
-                  <Detail
-                    key={item.status ?? ""}
-                    environmentId={environmentId}
-                    board={board}
-                    directory={directory}
-                    item={item}
-                    project={project}
-                    findings={entries}
-                    onMove={() => setSelected(undefined)}
-                  />
+              <View layout={{ flexDirection: "row", gap: 12 }}>
+                {timeline && (
+                  <View layout={{ width: 2, marginLeft: 4 }} style={{ background: theme.border }} />
                 )}
+                <View
+                  layout={{ flex: 1 }}
+                  style={{ background: theme.groupedCard, cornerRadius: 16 }}
+                >
+                  <Pressable
+                    onPress={() => setSelected(expanded ? undefined : item.id)}
+                    layout={{ gap: 6, padding: 16 }}
+                  >
+                    <Text fontSize={13} color={theme.secondary} numberOfLines={0}>
+                      {[
+                        issue ? `${issue.repository}#${issue.number}` : m(msg("Draft")),
+                        timeline && (item.status ?? m(msg("No status"))),
+                        preview?.epic,
+                        issue?.closed && m(msg("Closed")),
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </Text>
+                    <Text
+                      fontSize={16}
+                      fontWeight="medium"
+                      color={theme.foreground}
+                      numberOfLines={0}
+                    >
+                      {item.title}
+                    </Text>
+                    {!!preview?.summary && (
+                      <Text fontSize={14} color={theme.foreground} numberOfLines={expanded ? 0 : 2}>
+                        {preview.summary}
+                      </Text>
+                    )}
+                    {!!preview?.nextTask && (
+                      <Text
+                        fontSize={14}
+                        fontWeight="medium"
+                        color={theme.foreground}
+                        numberOfLines={expanded ? 0 : 2}
+                      >
+                        {m(msg("Next task")) + " · " + preview.nextTask}
+                      </Text>
+                    )}
+                    {!!details && (
+                      <Text fontSize={14} color={theme.secondary} numberOfLines={0}>
+                        {details}
+                      </Text>
+                    )}
+                  </Pressable>
+                  {expanded && (
+                    <Detail
+                      key={item.status ?? ""}
+                      environmentId={environmentId}
+                      board={board}
+                      directory={directory}
+                      item={item}
+                      project={project}
+                      findings={entries}
+                      onMove={() => setSelected(undefined)}
+                    />
+                  )}
+                </View>
               </View>
             </View>
           );
@@ -267,6 +324,112 @@ function Cards({ environmentId, board, directory, selector }: Scope & { selector
         onPress={() => openUrl(board.githubProject)}
       />
     </ScrollPage>
+  );
+}
+
+function ItemContent({
+  environmentId,
+  boardId,
+  item,
+}: {
+  environmentId: EnvironmentId;
+  boardId: string;
+  item: BotProjectItem;
+}) {
+  const [view, setView] = useState<"overview" | "body" | "comments">("overview");
+  const [pages, setPages] = useState<string[]>([]);
+  const before = pages.at(-1);
+  const atom = serverEnvironment.boardItem({
+    environmentId,
+    input: { boardId, itemId: item.id, ...(before ? { before } : {}) },
+  });
+  const choose = (tab: typeof view) => {
+    setPages([]);
+    setView(tab);
+  };
+  const m = useMessages();
+  const theme = useTheme();
+  const state = useAtomValue(atom);
+  const refresh = useAtomRefresh(atom);
+  const data = AsyncResult.getOrElse(state, () => null);
+  const older = data?.older;
+  const latest = data?.comments[0];
+  const now = useNowMinuteMs();
+  return (
+    <View layout={{ gap: 12 }}>
+      <View layout={{ height: 1 }} style={{ background: theme.border }} />
+      <FilterChips<typeof view>
+        large
+        options={[
+          { value: "overview", label: m(msg("Overview")) },
+          { value: "body", label: m(msg({ context: "GitHub issue or draft body" })`Description`) },
+          ...(item.issue ? [{ value: "comments" as const, label: m(msg("Comments")) }] : []),
+        ]}
+        selected={view}
+        onSelect={choose}
+      />
+      {state._tag === "Failure" ? (
+        <>
+          <Text fontSize={15} color={theme.danger} numberOfLines={0}>
+            {formatQueryError(state.cause, m)}
+          </Text>
+          <Button label={m(msg("Retry"))} onPress={refresh} />
+        </>
+      ) : !data ? (
+        <Text fontSize={14} color={theme.secondary}>
+          {m(msg("Loading…"))}
+        </Text>
+      ) : view === "body" ? (
+        data.body.trim() ? (
+          <ForgeMarkdown text={data.body} />
+        ) : (
+          <Text fontSize={14} color={theme.secondary}>
+            {m(msg("No description provided."))}
+          </Text>
+        )
+      ) : view === "overview" ? (
+        latest && (
+          <View layout={{ gap: 6 }}>
+            <Text fontSize={14} color={theme.secondary} numberOfLines={0}>
+              {[
+                m(msg("Latest comment")),
+                latest.author ? "@" + latest.author : m(msg("Unknown author")),
+                relativeTime(latest.createdAt, now, m),
+              ].join(" · ")}
+            </Text>
+            <Text fontSize={14} color={theme.foreground} numberOfLines={3}>
+              {boardCommentExcerpt(latest.body)}
+            </Text>
+          </View>
+        )
+      ) : (
+        <>
+          {!!pages.length && (
+            <Button label={m(msg("Newer comments"))} onPress={() => setPages(pages.slice(0, -1))} />
+          )}
+          {!data.comments.length && (
+            <Text fontSize={14} color={theme.secondary}>
+              {m(msg("No comments yet."))}
+            </Text>
+          )}
+          {data.comments.map((c) => (
+            <View key={c.url} layout={{ gap: 8 }}>
+              <View layout={{ height: 1 }} style={{ background: theme.border }} />
+              <Text fontSize={14} color={theme.secondary} numberOfLines={0}>
+                {[
+                  c.author ? "@" + c.author : m(msg("Unknown author")),
+                  relativeTime(c.createdAt, now, m),
+                ].join(" · ")}
+              </Text>
+              <ForgeMarkdown text={c.body} />
+            </View>
+          ))}
+          {older && (
+            <Button label={m(msg("Older comments"))} onPress={() => setPages([...pages, older])} />
+          )}
+        </>
+      )}
+    </View>
   );
 }
 
@@ -357,6 +520,7 @@ function Detail({
   const issue = item.issue;
   return (
     <View layout={{ gap: 12, paddingLeft: 16, paddingRight: 16, paddingBottom: 16 }}>
+      {item.preview && <ItemContent environmentId={environmentId} boardId={board.id} item={item} />}
       {write && project.canUpdate && !!project.statuses?.length && (
         <>
           <FilterChips

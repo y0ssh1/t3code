@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import {
+  boardCommentExcerpt,
   boardList,
   resolveBoardFinding,
   boardIssueKey,
@@ -16,7 +17,7 @@ import {
   type EnvironmentId,
   type ProjectBoard,
 } from "@t3tools/contracts";
-import { T, useGT } from "gt-react-native";
+import { T, useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -28,12 +29,14 @@ import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { setComposerDraftText, waitForComposerDraftsLoaded } from "../../state/use-composer-drafts";
+import { relativeTime } from "../../lib/time";
 import { uuidv4 } from "../../lib/uuid";
 import { environmentPresentations } from "../../state/presentation";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useWorkspaceState } from "../../state/workspace";
+import { PullRequestMarkdown } from "../pull-requests/PullRequestMarkdown";
 import { useOpenThread } from "../threads/thread-inspector-navigation";
 import { LinkedThreads } from "./IssueRouteScreen";
 
@@ -141,11 +144,20 @@ function Cards({ environmentId, board, directory }: Scope) {
     board.botIds.length ? serverEnvironment.botWatches({ environmentId, input }) : null,
   );
   const [search, setSearch] = useState("");
+  const [timeline, setTimeline] = useState(false);
   const [attention, setAttention] = useState(false);
   const [limit, setLimit] = useState(30);
   const [selected, setSelected] = useState<string>();
   const project = query.data;
-  const { rows, more } = boardList(project, board, watches.data, search, attention, limit);
+  const { rows, more } = boardList(
+    project,
+    board,
+    watches.data,
+    search,
+    attention,
+    limit,
+    timeline,
+  );
   const members = directory.bots.filter((b) => board.botIds.includes(b.id) && !b.archived);
   return (
     <>
@@ -156,7 +168,6 @@ function Cards({ environmentId, board, directory }: Scope) {
           </Text>
           <Button
             label={gt`Refresh`}
-
             disabled={!project && query.isPending}
             onPress={query.refresh}
           />
@@ -166,6 +177,26 @@ function Cards({ environmentId, board, directory }: Scope) {
             <T>Bots</T> · {members.map((b) => b.name).join(" · ")}
           </Text>
         )}
+      </View>
+      <View className="flex-row flex-wrap gap-2">
+        <Chip
+          size="large"
+          label={gt`Status`}
+          selected={!timeline}
+          onPress={() => {
+            setTimeline(false);
+            setLimit(30);
+          }}
+        />
+        <Chip
+          size="large"
+          label={gt`Timeline`}
+          selected={timeline}
+          onPress={() => {
+            setTimeline(true);
+            setLimit(30);
+          }}
+        />
       </View>
       <View className="flex-row items-center gap-2">
         <TextInput
@@ -206,55 +237,81 @@ function Cards({ environmentId, board, directory }: Scope) {
         </Text>
       )}
       {project &&
-        rows.map(({ item, entries, heading, needsAttention }) => {
+        rows.map(({ item, entries, heading, group, assignees, progress, needsAttention }) => {
           const expanded = item.id === selected;
-          const issue = item.issue;
+          const { issue, preview } = item;
+          const details = [
+            item.start && gt`Start ${{ date: item.start }}`,
+            item.target && gt`Review ${{ date: item.target }}`,
+            assignees,
+            item.candidate && gt`Candidate ${{ name: item.candidate }}`,
+            progress && gt`Checklist ${{ progress }}`,
+            preview?.comments ? gt`Comments ${{ count: preview.comments }}` : null,
+            needsAttention ? gt`Needs attention` : null,
+          ]
+            .filter(Boolean)
+            .join(" · ");
           return (
             <View key={item.id} className="gap-2">
               {heading && (
                 <Text textRole="headline" className="font-t3-medium">
-                  {item.status ?? gt`No status`}
+                  {timeline ? "●  " + (group ?? gt`Unscheduled`) : (group ?? gt`No status`)}
                 </Text>
               )}
-              <View className="rounded-2xl bg-grouped-card">
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityState={{ expanded }}
-                  onPress={() => setSelected(expanded ? undefined : item.id)}
-                  className="gap-1.5 p-4 active:opacity-70"
-                >
-                  <Text textRole="caption" className="text-foreground-muted">
-                    {issue ? `${issue.repository}#${issue.number}` : gt`Draft`}
-                    {issue?.closed && (
-                      <>
-                        {" "}
-                        · <T>Closed</T>
-                      </>
-                    )}
-                  </Text>
-                  <Text textRole="body" className="font-t3-medium">
-                    {item.title}
-                  </Text>
-                  {(item.target || item.candidate || needsAttention) && (
-                    <Text textRole="footnote" className="text-foreground-muted">
-                      {[item.target, item.candidate, needsAttention ? gt`Needs attention` : null]
-                        .filter(Boolean)
-                        .join(" · ")}
+              <View className={timeline ? "ml-1 border-l-2 border-border pl-3" : undefined}>
+                <View className="rounded-2xl bg-grouped-card">
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded }}
+                    onPress={() => setSelected(expanded ? undefined : item.id)}
+                    className="gap-1.5 p-4 active:opacity-70"
+                  >
+                    <Text textRole="caption" className="text-foreground-muted">
+                      {issue ? `${issue.repository}#${issue.number}` : gt`Draft`}
+                      {timeline && " · " + (item.status ?? gt`No status`)}
+                      {preview?.epic && " · " + preview.epic}
+                      {issue?.closed && (
+                        <>
+                          {" "}
+                          · <T>Closed</T>
+                        </>
+                      )}
                     </Text>
+                    <Text textRole="body" className="font-t3-medium">
+                      {item.title}
+                    </Text>
+                    {!!preview?.summary && (
+                      <Text textRole="footnote" numberOfLines={expanded ? undefined : 2}>
+                        {preview.summary}
+                      </Text>
+                    )}
+                    {!!preview?.nextTask && (
+                      <Text textRole="footnote" numberOfLines={expanded ? undefined : 2}>
+                        <Text className="font-t3-medium">
+                          <T>Next task</T>
+                        </Text>{" "}
+                        · {preview.nextTask}
+                      </Text>
+                    )}
+                    {!!details && (
+                      <Text textRole="footnote" className="text-foreground-muted">
+                        {details}
+                      </Text>
+                    )}
+                  </Pressable>
+                  {expanded && (
+                    <Detail
+                      key={item.status ?? ""}
+                      environmentId={environmentId}
+                      board={board}
+                      directory={directory}
+                      project={project}
+                      item={item}
+                      findings={entries}
+                      onMove={() => setSelected(undefined)}
+                    />
                   )}
-                </Pressable>
-                {expanded && (
-                  <Detail
-                    key={item.status ?? ""}
-                    environmentId={environmentId}
-                    board={board}
-                    directory={directory}
-                    project={project}
-                    item={item}
-                    findings={entries}
-                    onMove={() => setSelected(undefined)}
-                  />
-                )}
+                </View>
               </View>
             </View>
           );
@@ -266,6 +323,112 @@ function Cards({ environmentId, board, directory }: Scope) {
         onPress={() => void tryOpenExternalUrl(board.githubProject)}
       />
     </>
+  );
+}
+
+function ItemContent({
+  environmentId,
+  boardId,
+  item,
+}: {
+  environmentId: EnvironmentId;
+  boardId: string;
+  item: BotProjectItem;
+}) {
+  const [view, setView] = useState<"overview" | "body" | "comments">("overview");
+  const [pages, setPages] = useState<string[]>([]);
+  const before = pages.at(-1);
+  const atom = serverEnvironment.boardItem({
+    environmentId,
+    input: { boardId, itemId: item.id, ...(before ? { before } : {}) },
+  });
+  const choose = (tab: typeof view) => {
+    setPages([]);
+    setView(tab);
+  };
+  const gt = useGT();
+  const messages = useMessages();
+  const { data, error, refresh } = useEnvironmentQuery(atom);
+  const older = data?.older;
+  const latest = data?.comments[0];
+  return (
+    <View className="gap-3 border-t border-border pt-3">
+      <View className="flex-row flex-wrap gap-2">
+        <Chip
+          size="large"
+          label={gt`Overview`}
+          selected={view === "overview"}
+          onPress={() => choose("overview")}
+        />
+        <Chip
+          size="large"
+          label={gt({ context: "GitHub issue or draft body" })`Description`}
+          selected={view === "body"}
+          onPress={() => choose("body")}
+        />
+        {item.issue && (
+          <Chip
+            size="large"
+            label={gt`Comments`}
+            selected={view === "comments"}
+            onPress={() => choose("comments")}
+          />
+        )}
+      </View>
+      {error ? (
+        <>
+          <Text>{error}</Text>
+          <Button label={gt`Retry`} onPress={refresh} />
+        </>
+      ) : !data ? (
+        <Text>
+          <T>Loading…</T>
+        </Text>
+      ) : view === "body" ? (
+        data.body.trim() ? (
+          <PullRequestMarkdown markdown={data.body} lineBreaks />
+        ) : (
+          <Text>
+            <T>No description provided.</T>
+          </Text>
+        )
+      ) : view === "overview" ? (
+        latest && (
+          <View className="gap-1.5">
+            <Text textRole="footnote" className="text-foreground-muted">
+              <T>Latest comment</T> · {latest.author ? "@" + latest.author : gt`Unknown author`} ·{" "}
+              {relativeTime(latest.createdAt, undefined, messages)}
+            </Text>
+            <Text textRole="footnote" numberOfLines={3}>
+              {boardCommentExcerpt(latest.body)}
+            </Text>
+          </View>
+        )
+      ) : (
+        <>
+          {!!pages.length && (
+            <Button label={gt`Newer comments`} onPress={() => setPages(pages.slice(0, -1))} />
+          )}
+          {!data.comments.length && (
+            <Text>
+              <T>No comments yet.</T>
+            </Text>
+          )}
+          {data.comments.map((c) => (
+            <View key={c.url} className="gap-2 border-t border-border pt-3">
+              <Text textRole="footnote" className="text-foreground-muted">
+                {c.author ? "@" + c.author : gt`Unknown author`} ·{" "}
+                {relativeTime(c.createdAt, undefined, messages)}
+              </Text>
+              <PullRequestMarkdown markdown={c.body} lineBreaks />
+            </View>
+          ))}
+          {older && (
+            <Button label={gt`Older comments`} onPress={() => setPages([...pages, older])} />
+          )}
+        </>
+      )}
+    </View>
   );
 }
 
@@ -334,6 +497,7 @@ function Detail({
   const issue = item.issue;
   return (
     <View className="gap-3 px-4 pb-4">
+      {item.preview && <ItemContent environmentId={environmentId} boardId={board.id} item={item} />}
       {write && project.canUpdate && !!project.statuses?.length && (
         <>
           <View className="flex-row flex-wrap gap-2">

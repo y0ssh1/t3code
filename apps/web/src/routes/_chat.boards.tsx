@@ -8,6 +8,9 @@ export const Route = createFileRoute("/_chat/boards")({
     ...(typeof search.board === "string" ? { board: search.board } : {}),
     ...(typeof search.bot === "string" ? { bot: search.bot } : {}),
     ...(typeof search.item === "string" ? { item: search.item } : {}),
+    ...(search.view === "timeline" || search.view === "list" || search.view === "board"
+      ? ({ view: search.view } as const)
+      : {}),
   }),
   component: BoardsRoute,
 });

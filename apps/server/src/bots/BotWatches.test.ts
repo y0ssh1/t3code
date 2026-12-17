@@ -288,6 +288,7 @@ const fixture = Effect.fn("test.watches")(function* (comparison = false, drive?:
     Effect.provideService(BotStore.BotRegistry, { ...bots, read: () => Effect.succeed(profiles) }),
     Effect.provideService(GitHubProjects.GitHubProjects, {
       observe: () => Stream.empty,
+      detail: () => Effect.die("a watch cannot fetch private item discussions"),
       setStatus: () => Effect.die("a watch cannot edit GitHub"),
       read: (url) =>
         Effect.sync(() => {

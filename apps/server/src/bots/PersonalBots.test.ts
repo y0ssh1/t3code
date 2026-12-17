@@ -21,6 +21,7 @@ import * as Stream from "effect/Stream";
 import { ChildProcessSpawner } from "effect/process";
 import * as ProcessRunner from "../processRunner.ts";
 import * as GitHubProjects from "./GitHubProjects.ts";
+import { boardPreview } from "./BoardPreview.ts";
 import * as ServerConfig from "../config.ts";
 import * as BotStore from "./BotStore.ts";
 import { needsReview, projectReviewDetails } from "./PersonalBots.ts";
@@ -202,6 +203,30 @@ describe("GitHub Project checks", () => {
     updatedAt: "2026-12-01T03:00:00Z",
     target: "2026-12-17",
   };
+  it("previews the goal and first open task without counting examples or hidden checklists", () => {
+    const body = [
+      "<!-- internal marker",
+      "- [ ] hidden -->",
+      "Import metadata",
+      "## このIssueで解決すること",
+      "Check the **launch** [schedule](https://example.com).",
+      "## 完了条件",
+      "- [ ] All teams agree",
+      "## TODO",
+      "- [X] Read the notes",
+      "```md",
+      "- [ ] example",
+      "```",
+      "- [ ] Confirm with the team",
+    ].join("\n");
+    assert.deepEqual(boardPreview(body), {
+      summary: "Check the launch schedule.",
+      nextTask: "Confirm with the team",
+      total: 3,
+      completed: 1,
+    });
+  });
+
   const previous = { lastRunAt: "2026-12-15T14:45:00Z", lastRunStatus: "succeeded" } as const;
   it.effect(
     "shares confirmed moves and rejects stale or unknown columns before any GitHub write",
@@ -228,6 +253,18 @@ describe("GitHub Project checks", () => {
               status: status ? { name: status } : null,
             });
             const result = () => {
+              if (request.includes("query PersonalBoardItem")) {
+                const variables = JSON.parse(request).variables;
+                return {
+                  owner: { projectV2: { id: "prj" } },
+                  node: {
+                    id: variables.id,
+                    project: { id: variables.id === "foreign" ? "elsewhere" : "prj" },
+                    isArchived: variables.id === "archived",
+                    content: { __typename: "DraftIssue", body: "Draft body" },
+                  },
+                };
+              }
               if (request.includes("mutation BoardStatus")) {
                 writes.push(request);
                 status = request.includes("clearProjectV2ItemFieldValue") ? null : "Done";
@@ -255,6 +292,7 @@ describe("GitHub Project checks", () => {
                           content: {
                             __typename: "DraftIssue",
                             title: item.title,
+                            body: "Draft body\n- [ ] Next step",
                             updatedAt: item.updatedAt,
                           },
                         },
@@ -288,6 +326,18 @@ describe("GitHub Project checks", () => {
           Effect.forkChild,
         );
         yield* Deferred.await(ready);
+        const initial = yield* github.read(url, true);
+        assert.equal(initial.items[0]?.preview?.nextTask, "Next step");
+        assert.notProperty(initial.items[0]!, "body");
+        assert.deepEqual(yield* github.detail(url, input), {
+          body: "Draft body",
+          comments: [],
+          older: null,
+        });
+        for (const itemId of ["foreign", "archived"]) {
+          const failure = yield* github.detail(url, { ...input, itemId }).pipe(Effect.flip);
+          assert.equal(failure.reason, "missing");
+        }
         const reject = (change: typeof input) =>
           github.setStatus(url, change).pipe(
             Effect.flip,

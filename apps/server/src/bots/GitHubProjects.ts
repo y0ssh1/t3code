@@ -1,6 +1,8 @@
 import {
   BotError,
   BotIssue,
+  type BoardItemDetail,
+  type BoardItemInput,
   type BoardStatusChange,
   type BotProject,
   type BotProjectItem,
@@ -17,16 +19,17 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
 import * as ProcessRunner from "../processRunner.ts";
+import { boardPreview } from "./BoardPreview.ts";
 
 const projectQuery = (owner: "organization" | "user") => `
-  query PersonalProject($login: String!, $number: Int!, $after: String) {
+  query PersonalProject($login: String!, $number: Int!, $after: String, $first: Int!, $preview: Boolean!) {
     owner: ${owner}(login: $login) {
       projectV2(number: $number) {
         id title viewerCanUpdate
         field(name: "Status") {
           ... on ProjectV2SingleSelectField { id options { id name color } }
         }
-        items(first: 50, after: $after) {
+        items(first: $first, after: $after) {
           pageInfo { hasNextPage endCursor }
           nodes {
             id isArchived updatedAt
@@ -34,11 +37,19 @@ const projectQuery = (owner: "organization" | "user") => `
             target: fieldValueByName(name: "Target") { ... on ProjectV2ItemFieldDateValue { date } }
             status: fieldValueByName(name: "Status") { ... on ProjectV2ItemFieldSingleSelectValue { name } }
             candidate: fieldValueByName(name: "担当候補") { ... on ProjectV2ItemFieldTextValue { text } }
+            epic: fieldValueByName(name: "Epic") @include(if: $preview) { ... on ProjectV2ItemFieldSingleSelectValue { name } }
             content {
               __typename
-              ... on DraftIssue { title updatedAt }
+              ... on DraftIssue {
+                title updatedAt
+                body @include(if: $preview)
+                assignees(first: 10) @include(if: $preview) { nodes { login } }
+              }
               ... on Issue {
                 title number closed updatedAt repository { nameWithOwner }
+                body @include(if: $preview)
+                assignees(first: 10) @include(if: $preview) { nodes { login } }
+                comments(first: 1) @include(if: $preview) { totalCount }
                 parent { number repository { nameWithOwner } }
               }
             }
@@ -58,6 +69,14 @@ const StatusField = Schema.Struct({
     Schema.Struct({ id: Schema.String, name: Schema.String, color: Schema.String }),
   ),
 });
+const previewFields = {
+  body: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  assignees: Schema.optionalKey(
+    Schema.Struct({
+      nodes: Schema.Array(Schema.NullOr(Schema.Struct({ login: Schema.String }))),
+    }),
+  ),
+};
 const Page = Schema.Struct({
   id: Schema.String,
   viewerCanUpdate: Schema.Boolean,
@@ -78,11 +97,16 @@ const Page = Schema.Struct({
           target: dateField,
           status: Schema.NullOr(Schema.Struct({ name: Schema.NullishOr(Schema.String) })),
           candidate: Schema.NullOr(Schema.Struct({ text: Schema.NullishOr(Schema.String) })),
+          epic: Schema.optionalKey(
+            Schema.NullOr(Schema.Struct({ name: Schema.NullishOr(Schema.String) })),
+          ),
           content: Schema.NullOr(
             Schema.Union([
               Schema.Struct({
                 __typename: Schema.Literal("Issue"),
                 ...issueRef,
+                ...previewFields,
+                comments: Schema.optionalKey(Schema.Struct({ totalCount: Schema.Number })),
                 title: Schema.String,
                 closed: Schema.Boolean,
                 updatedAt: Schema.String,
@@ -90,6 +114,7 @@ const Page = Schema.Struct({
               }),
               Schema.Struct({
                 __typename: Schema.Literal("DraftIssue"),
+                ...previewFields,
                 title: Schema.String,
                 updatedAt: Schema.String,
               }),
@@ -109,6 +134,8 @@ const encodeRequest = Schema.encodeEffect(
         login: Schema.String,
         number: Schema.Number,
         after: Schema.NullOr(Schema.String),
+        first: Schema.Number,
+        preview: Schema.Boolean,
       }),
     }),
   ),
@@ -117,6 +144,74 @@ const decodePage = Schema.decodeUnknownEffect(
   Schema.fromJsonString(
     Schema.Struct({
       data: Schema.Struct({ owner: Schema.Struct({ projectV2: Page }) }),
+      errors: Schema.optionalKey(Schema.Tuple([])),
+    }),
+  ),
+);
+
+const itemQuery = (owner: "organization" | "user") => `
+  query PersonalBoardItem($login: String!, $number: Int!, $id: ID!, $before: String) {
+    owner: ${owner}(login: $login) { projectV2(number: $number) { id } }
+    node(id: $id) {
+      ... on ProjectV2Item {
+        id isArchived project { id }
+        content {
+          __typename
+          ... on DraftIssue { body }
+          ... on Issue {
+            body
+            comments(last: 5, before: $before) {
+              pageInfo { hasPreviousPage startCursor }
+              nodes { body createdAt url author { login } }
+            }
+          }
+        }
+      }
+    }
+  }
+`;
+const idOnly = Schema.Struct({ id: Schema.String });
+const decodeDetail = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(
+    Schema.Struct({
+      data: Schema.Struct({
+        owner: Schema.Struct({ projectV2: idOnly }),
+        node: Schema.NullOr(
+          Schema.Struct({
+            id: Schema.String,
+            project: idOnly,
+            isArchived: Schema.Boolean,
+            content: Schema.NullOr(
+              Schema.Union([
+                Schema.Struct({
+                  __typename: Schema.Literal("DraftIssue"),
+                  body: Schema.NullOr(Schema.String),
+                }),
+                Schema.Struct({
+                  __typename: Schema.Literal("Issue"),
+                  body: Schema.String,
+                  comments: Schema.Struct({
+                    pageInfo: Schema.Struct({
+                      hasPreviousPage: Schema.Boolean,
+                      startCursor: Schema.NullOr(Schema.String),
+                    }),
+                    nodes: Schema.Array(
+                      Schema.NullOr(
+                        Schema.Struct({
+                          url: Schema.String,
+                          author: Schema.NullOr(Schema.Struct({ login: Schema.String })),
+                          createdAt: Schema.String,
+                          body: Schema.String,
+                        }),
+                      ),
+                    ),
+                  }),
+                }),
+              ]),
+            ),
+          }),
+        ),
+      }),
       errors: Schema.optionalKey(Schema.Tuple([])),
     }),
   ),
@@ -135,7 +230,7 @@ const changeMutation = (clear: boolean) => `
     }
   }
 `;
-const encodeChange = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+const encodeGraphQL = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 const decodeChange = Schema.decodeUnknownEffect(
   Schema.fromJsonString(
     Schema.Struct({
@@ -158,6 +253,10 @@ export class GitHubProjects extends Context.Service<
   {
     readonly read: (url: string, scheduled?: boolean) => Effect.Effect<BotProject, BotError>;
     readonly observe: (url: string) => Stream.Stream<BotProject, BotError>;
+    readonly detail: (
+      url: string,
+      input: BoardItemInput,
+    ) => Effect.Effect<BoardItemDetail, BotError>;
     readonly setStatus: (url: string, input: BoardStatusChange) => Effect.Effect<void, BotError>;
   }
 >()("t3/bots/GitHubProjects") {}
@@ -178,9 +277,36 @@ const make = Effect.gen(function* () {
       })
       .pipe(Effect.mapError(BotError.wrap(reason)));
     if (response.code !== 0) return yield* new BotError({ reason });
-    return response.stdout;
+    return response;
   });
-  const load = Effect.fn("GitHubProjects.load")(function* (url: string) {
+  const detail = Effect.fn("GitHubProjects.detail")(function* (url: string, input: BoardItemInput) {
+    const [, kind, login, , number] = new URL(url).pathname.split("/");
+    const stdin = yield* encodeGraphQL({
+      query: itemQuery(kind === "orgs" ? "organization" : "user"),
+      variables: { login, number: Number(number), id: input.itemId, before: input.before ?? null },
+    }).pipe(Effect.mapError(BotError.wrap("configuration")));
+    const response = yield* request(stdin, "access");
+    const {
+      data: { owner, node },
+    } = yield* decodeDetail(response.stdout).pipe(Effect.mapError(BotError.wrap("access")));
+    // Node IDs are global. Never return another project's content to a client with a stale or forged item ID.
+    if (
+      !node?.content ||
+      node.id !== input.itemId ||
+      node.project.id !== owner.projectV2.id ||
+      node.isArchived
+    )
+      return yield* new BotError({ reason: "missing" });
+    const comments = node.content.__typename === "Issue" ? node.content.comments : null;
+    return {
+      body: node.content.body ?? "",
+      comments: (comments?.nodes ?? [])
+        .flatMap((entry) => (entry ? [{ ...entry, author: entry.author?.login ?? null }] : []))
+        .reverse(),
+      older: comments?.pageInfo.hasPreviousPage ? comments.pageInfo.startCursor : null,
+    };
+  });
+  const load = Effect.fn("GitHubProjects.load")(function* (url: string, preview: boolean) {
     const [, kind, login, , number] = new URL(url).pathname.split("/");
     const query = projectQuery(kind === "orgs" ? "organization" : "user");
     const items = new Map<string, BotProjectItem>();
@@ -190,18 +316,25 @@ const make = Effect.gen(function* () {
     let canUpdate = false;
     let field: typeof Page.Type.field = null;
     let truncated = true;
-    // Bound a manual refresh even if the project contains thousands of archived items.
-    for (let page = 0; page < 10; page++) {
+    let first = 50;
+    for (let scanned = 0; scanned < 500;) {
+      first = Math.min(first, 500 - scanned);
       const stdin = yield* encodeRequest({
         query,
-        variables: { login: login!, number: Number(number), after },
+        variables: { login: login!, number: Number(number), after, first, preview },
       }).pipe(Effect.mapError(BotError.wrap("configuration")));
       const response = yield* request(stdin, "access");
+      // Large Markdown bodies can exceed the process output cap. Retry the same cursor with fewer cards.
+      if (response.stdoutTruncated && first > 1) {
+        first = Math.ceil(first / 2);
+        continue;
+      }
+      scanned += first;
       const {
         data: {
           owner: { projectV2 },
         },
-      } = yield* decodePage(response).pipe(Effect.mapError(BotError.wrap("access")));
+      } = yield* decodePage(response.stdout).pipe(Effect.mapError(BotError.wrap("access")));
       if (projectId && projectId !== projectV2.id)
         return yield* new BotError({ reason: "conflict" });
       projectId = projectV2.id;
@@ -232,6 +365,20 @@ const make = Effect.gen(function* () {
           target: row.target?.date ?? null,
           status: row.status?.name ?? null,
           candidate: row.candidate?.text?.slice(0, 240) ?? null,
+          ...(preview
+            ? {
+                preview: {
+                  ...boardPreview(content.body ?? ""),
+                  epic: row.epic?.name ?? null,
+                  assignees:
+                    content.assignees?.nodes.flatMap((account) =>
+                      account ? [account.login] : [],
+                    ) ?? [],
+                  comments:
+                    content.__typename === "Issue" ? (content.comments?.totalCount ?? 0) : 0,
+                },
+              }
+            : {}),
         });
       }
       const next: typeof Page.Type.items.pageInfo = projectV2.items.pageInfo;
@@ -269,15 +416,20 @@ const make = Effect.gen(function* () {
           yield* SubscriptionRef.set(latest, snapshot);
         return snapshot;
       });
-      const read = Effect.fn("GitHubProjects.refresh")(function* (scheduled: boolean) {
+      let includePreview = false;
+      const read = Effect.fn("GitHubProjects.refresh")(function* (
+        scheduled: boolean,
+        viewing = false,
+      ) {
+        if (viewing) includePreview = true;
         const current = yield* SubscriptionRef.get(latest);
         if (scheduled && current && (yield* Clock.currentTimeMillis) - fetched < 45_000)
           return current;
-        return yield* publish((yield* load(url)).snapshot);
+        return yield* publish((yield* load(url, includePreview)).snapshot);
       }, lock.withPermit);
       const setStatus = Effect.fn("GitHubProjects.update")(function* (input: BoardStatusChange) {
         // Resolve GitHub node IDs on this server. A stale drag must not overwrite a coworker's move.
-        const { projectId, field, snapshot } = yield* load(url);
+        const { projectId, field, snapshot } = yield* load(url, includePreview);
         yield* publish(snapshot);
         const item = snapshot.items.find((i) => i.id === input.itemId);
         if (!item || item.status !== input.previous)
@@ -286,7 +438,7 @@ const make = Effect.gen(function* () {
         if (item.status === input.status) return;
         const option = field.options.find((o) => o.name === input.status);
         if (input.status !== null && !option) return yield* new BotError({ reason: "conflict" });
-        const stdin = yield* encodeChange({
+        const stdin = yield* encodeGraphQL({
           query: changeMutation(input.status === null),
           variables: {
             project: projectId,
@@ -301,7 +453,7 @@ const make = Effect.gen(function* () {
           data: {
             change: { projectV2Item: result },
           },
-        } = yield* decodeChange(response).pipe(Effect.mapError(BotError.wrap("status")));
+        } = yield* decodeChange(response.stdout).pipe(Effect.mapError(BotError.wrap("status")));
         if (result.id !== item.id || (result.status?.name ?? null) !== input.status)
           return yield* new BotError({ reason: "conflict" });
         yield* publish({
@@ -321,6 +473,7 @@ const make = Effect.gen(function* () {
     }),
   });
   return GitHubProjects.of({
+    detail,
     read: Effect.fn("GitHubProjects.read")(function* (url, scheduled) {
       return yield* (yield* RcMap.get(channels, url.toLowerCase())).read(!!scheduled);
     }, Effect.scoped),
@@ -328,7 +481,7 @@ const make = Effect.gen(function* () {
       Stream.unwrap(
         Effect.gen(function* () {
           const channel = yield* RcMap.get(channels, url.toLowerCase());
-          yield* channel.read(false);
+          yield* channel.read(false, true);
           return SubscriptionRef.changes(channel.latest).pipe(Stream.filter((s) => s !== null));
         }),
       ),

@@ -50,7 +50,13 @@ import { BoardView } from "./BoardView";
 
 const isProjectUrl = Schema.is(GitHubProjectUrl);
 
-type Search = { machine?: string; board?: string; item?: string; bot?: string };
+type Search = {
+  machine?: string;
+  board?: string;
+  item?: string;
+  bot?: string;
+  view?: "board" | "timeline" | "list";
+};
 export type SelectBoard = (next: Omit<Search, "machine">) => void;
 
 export function BoardsPage(search: Search) {
@@ -117,10 +123,6 @@ function BoardLibrary({ environmentId, search }: { environmentId: EnvironmentId;
   );
   const [dialog, setDialog] = useState<"add" | "settings" | "bots" | null>(null);
   const openLink = useOpenLink(null);
-  const select: SelectBoard = (next) => {
-    setDialog(null);
-    void navigate({ to: "/boards", search: { machine: environmentId, ...next }, replace: true });
-  };
   if (!allowed)
     return (
       <p className="p-6 text-sm text-muted-foreground">
@@ -147,6 +149,18 @@ function BoardLibrary({ environmentId, search }: { environmentId: EnvironmentId;
   const active = data.boards.filter((b) => !b.archived);
   const archived = data.boards.filter((b) => b.archived);
   const board = search.board ? active.find((b) => b.id === search.board) : active[0];
+  const select: SelectBoard = (next) => {
+    setDialog(null);
+    void navigate({
+      to: "/boards",
+      search: {
+        machine: environmentId,
+        ...(next.board === board?.id && search.view && { view: search.view }),
+        ...next,
+      },
+      replace: true,
+    });
+  };
   const members =
     board?.botIds.filter((id) => data.bots.some((b) => id === b.id && !b.archived)) ?? [];
   return (
@@ -228,6 +242,7 @@ function BoardLibrary({ environmentId, search }: { environmentId: EnvironmentId;
           directory={data}
           environmentId={environmentId}
           itemId={search.item}
+          view={search.view}
           select={select}
         />
       ) : (

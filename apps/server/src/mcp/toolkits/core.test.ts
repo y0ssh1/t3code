@@ -285,6 +285,7 @@ it.effect(
                 issue: null,
               })),
             }),
+          detail: () => Effect.die("unexpected board detail"),
           setStatus: () => Effect.die("unexpected board update"),
           change: () => Effect.die("unexpected board configuration"),
           open: () => Effect.die("unexpected board launch"),

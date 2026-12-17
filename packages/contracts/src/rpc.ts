@@ -1,5 +1,7 @@
 import {
   BoardRef,
+  BoardItemDetail,
+  BoardItemInput,
   BoardDirectory,
   BoardChange,
   BoardOpenInput,
@@ -778,6 +780,7 @@ export const WS_METHODS = {
   // Issue tracking methods
   boardsList: "boards.list",
   boardsRead: "boards.read",
+  boardsItem: "boards.item",
   boardsChange: "boards.change",
   boardsSetStatus: "boards.setStatus",
   boardsOpen: "boards.open",
@@ -1634,6 +1637,11 @@ const WsBoardsReadRpc = Rpc.make(WS_METHODS.boardsRead, {
   success: BotProject,
   error: BotRpcError,
   stream: true,
+});
+const WsBoardsItemRpc = Rpc.make(WS_METHODS.boardsItem, {
+  payload: BoardItemInput,
+  success: BoardItemDetail,
+  error: BotRpcError,
 });
 const WsBoardsChangeRpc = Rpc.make(WS_METHODS.boardsChange, {
   payload: BoardChange,
@@ -2846,6 +2854,7 @@ export class RpcScopeAuthorization extends RpcMiddleware.Service<RpcScopeAuthori
 export const WsRpcGroup = RpcGroup.make(
   WsBoardsListRpc,
   WsBoardsReadRpc,
+  WsBoardsItemRpc,
   WsBoardsChangeRpc,
   WsBoardsSetStatusRpc,
   WsBoardsOpenRpc,

@@ -1,5 +1,6 @@
 import {
   type BoardChange,
+  type BoardItemInput,
   type BoardOpenInput,
   type BoardRef,
   type BoardStatusChange,
@@ -47,6 +48,10 @@ export const make = Effect.fn("ProjectBoards.make")(function* () {
   });
   const observe = (input: typeof BoardRef.Type) =>
     Stream.unwrap(find(input).pipe(Effect.map((b) => github.observe(b.githubProject))));
+  const detail = Effect.fn("ProjectBoards.detail")(function* (input: BoardItemInput) {
+    const board = yield* find(input);
+    return yield* github.detail(board.githubProject, input);
+  });
   const setStatus = Effect.fn("ProjectBoards.setStatus")(function* (input: BoardStatusChange) {
     const board = yield* find(input);
     yield* github.setStatus(board.githubProject, input);
@@ -159,5 +164,5 @@ export const make = Effect.fn("ProjectBoards.make")(function* () {
       .pipe(Effect.mapError(BotError.wrap("thread")));
     return { threadId, projectId };
   });
-  return { directory: store.directory, observe, setStatus, change, open };
+  return { directory: store.directory, observe, detail, setStatus, change, open };
 });

@@ -2572,6 +2572,10 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:board",
       tag: WS_METHODS.boardsRead,
     }),
+    boardItem: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:board:item",
+      tag: WS_METHODS.boardsItem,
+    }),
     changeBoard: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:board:change",
       tag: WS_METHODS.boardsChange,

@@ -137,11 +137,14 @@ Choose **Boards** in the sidebar or **Open boards** in the command palette. Sele
 
 You can use a board on your own. Projects previously connected to bots appear here too, even if the bot was archived. **Board settings** lets you rename or archive the board in Personal. Restore it from **Archived boards**. These changes leave the project on GitHub as it was.
 
-- Search by title, repository or issue number. Switch between columns and a list. The board shows up to 500 project entries per refresh, including drafts. It uses the project's **Status**, **Start**, **Target** and **担当候補** fields when available. Target is a review date. A candidate can differ from the issue's assigned owner.
+Choose **Board** for status columns, **Timeline** for dates or **List** for a compact view. Desktop and web remember the view you choose for each board on that device. Search by title, repository, issue number, assignee, summary or next task. You can also filter by **Epic**. Boards show up to 500 project entries per refresh, including drafts.
+
+- On the timeline, a bar runs from **Start** through **Target**, the date to review the issue. A diamond marks a review date and a circle marks a start when only one date is set. Use **All dates** to see the entire project. Items with neither date appear under **Unscheduled**.
+- Open a card to see the summary, the next unchecked task and the latest comment. Choose **Description** for the full issue or draft, or **Comments** to read the discussion, newest first. A candidate from **担当候補** can differ from the assignee on GitHub.
 - Open an issue and choose **My thread → New thread** to start working on it. The issue link is in your draft. Send the message when you’re ready. To ask a participating bot to investigate an open issue right away, select it and choose **Review issue**. Return to either conversation from **Linked threads**.
 - With permission to edit the project and make source control changes, drag a card between columns or choose a status on the card. Check the change and choose **Update GitHub**. This updates the project field for everyone. It leaves the issue open or closed as before.
 
-On mobile, open the **PRs** tab and choose **Boards** from the title menu, or go to **Boards** from **Issues**. Manage boards and bots on desktop or web.
+On mobile, open the **PRs** tab and choose **Boards** from the title menu, or go to **Boards** from **Issues**. Switch from **Status** to **Timeline** to see items grouped by date. Tap a card to read its description and comments. Manage boards and bots on desktop or web.
 
 ## Let bots review a board
 

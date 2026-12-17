@@ -14,7 +14,7 @@ import {
 } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
 import { ArrowRightIcon, BotIcon, ExternalLinkIcon } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useOpenLink } from "~/browser/useOpenLink";
 import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
@@ -25,6 +25,7 @@ import { Dialog, DialogHeader, DialogTitle, DialogPopup, DialogPanel } from "../
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { useBoardBot } from "./BoardBots";
 import { BoardThreads } from "./BoardThreads";
+import { BoardContent, type ContentTab } from "./BoardContent";
 
 export function BoardItem({
   environmentId,
@@ -50,6 +51,8 @@ export function BoardItem({
   const gt = useGT();
   const openLink = useOpenLink(null);
   const [edit, setEdit] = useState(move);
+  const panel = useRef<HTMLDivElement>(null);
+  const [tab, setTab] = useState<ContentTab>("overview");
   const status = edit ? edit.status : item.status;
   const stale = !!edit && edit.previous !== item.status;
   const [busy, setBusy] = useState(false);
@@ -79,7 +82,7 @@ export function BoardItem({
         if (!open && !busy) onClose();
       }}
     >
-      <DialogPopup className="max-w-xl">
+      <DialogPopup className="max-w-3xl">
         <DialogHeader>
           <a
             href={url}
@@ -98,7 +101,7 @@ export function BoardItem({
             <span className="min-w-0 wrap-anywhere">{item.title}</span>
           </DialogTitle>
         </DialogHeader>
-        <DialogPanel>
+        <DialogPanel ref={panel} scrollFade={false}>
           <div className="space-y-4 text-sm">
             <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground wrap-anywhere">
               {issue?.closed && (
@@ -106,8 +109,16 @@ export function BoardItem({
                   <T>Closed</T>
                 </span>
               )}
+              {item.preview?.epic && (
+                <span className="font-medium text-foreground">{item.preview.epic}</span>
+              )}
               {item.start && <span>{gt`Start ${{ date: item.start }}`}</span>}
-              {item.target && <span>{gt`Target ${{ date: item.target }}`}</span>}
+              {item.target && <span>{gt`Review ${{ date: item.target }}`}</span>}
+              {!!item.preview?.assignees.length && (
+                <span>
+                  {gt`Assigned to ${{ name: item.preview.assignees.map((a) => "@" + a).join(", ") }}`}
+                </span>
+              )}
               {item.candidate && <span>{gt`Candidate ${{ name: item.candidate }}`}</span>}
               {issue?.parent && <span>{gt`Parent #${{ number: issue.parent }}`}</span>}
             </div>
@@ -184,23 +195,37 @@ export function BoardItem({
                 )
               )}
             </section>
-            {issue && (
-              <BoardThreads
+            {item.preview && (
+              <BoardContent
                 environmentId={environmentId}
-                board={board}
-                issue={issue}
+                boardId={board.id}
                 item={item}
-                disabled={busy}
+                tab={tab}
+                onTab={(next) => {
+                  panel.current?.scrollIntoView({ block: "start" });
+                  setTab(next);
+                }}
               />
             )}
-            {findings.length > 0 && (
-              <Suggestions
-                environmentId={environmentId}
-                board={board}
-                directory={directory}
-                findings={findings}
-              />
-            )}
+            <div className="space-y-4" hidden={tab !== "overview"}>
+              {issue && (
+                <BoardThreads
+                  environmentId={environmentId}
+                  board={board}
+                  issue={issue}
+                  item={item}
+                  disabled={busy}
+                />
+              )}
+              {findings.length > 0 && (
+                <Suggestions
+                  environmentId={environmentId}
+                  board={board}
+                  directory={directory}
+                  findings={findings}
+                />
+              )}
+            </div>
           </div>
         </DialogPanel>
       </DialogPopup>
