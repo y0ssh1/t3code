@@ -11,7 +11,8 @@ import {
   type EnvironmentId,
   type ProviderInstanceId,
 } from "@t3tools/contracts";
-import { useProjects } from "~/state/entities";
+import { workspaceRelativeFilePath } from "@t3tools/shared/path";
+import { useProjects, useServerConfigs } from "~/state/entities";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -29,6 +30,34 @@ import { GmailPicker, gmailSource, type GmailDraft } from "./GmailPicker";
 
 const validSources = Schema.is(BotSources);
 const validMail = Schema.is(BotSources.fields.gmail);
+
+function useWorkspaceOptions(environmentId: EnvironmentId) {
+  const homeDirectory = useServerConfigs().get(environmentId)?.homeDirectory;
+  const projects = useProjects().filter(
+    (p) => p.environmentId === environmentId && p.archivedAt == null,
+  );
+  const counts = new Map<string, number>();
+  for (const { title } of projects) counts.set(title, (counts.get(title) ?? 0) + 1);
+
+  return projects.map(({ id, title, workspaceRoot, repositoryIdentity }) => {
+    if (counts.get(title) === 1) return { id, title, label: title };
+    const relative = workspaceRelativeFilePath(workspaceRoot, homeDirectory);
+    const path = relative === "." ? "~" : relative ? `~/${relative}` : workspaceRoot;
+    return {
+      id,
+      title,
+      label: (
+        <span className="block max-w-(--anchor-width) py-0.5 whitespace-normal wrap-anywhere">
+          {title}
+          {repositoryIdentity?.displayName && <> · {repositoryIdentity.displayName}</>}
+          <span className="block text-xs text-muted-foreground" dir="ltr">
+            {path}
+          </span>
+        </span>
+      ),
+    };
+  });
+}
 
 export function BotEditor({
   environmentId,
@@ -48,9 +77,7 @@ export function BotEditor({
   onClose: () => void;
 }) {
   const gt = useGT();
-  const projects = useProjects().filter(
-    (p) => p.environmentId === environmentId && p.archivedAt == null,
-  );
+  const workspaces = useWorkspaceOptions(environmentId);
   const [name, setName] = useState("");
   const [mail, setMail] = useState<GmailDraft>(supportsGmail ? { accounts: [] } : "");
   const gmail = supportsGmail ? gmailSource(mail) : typeof mail === "string" ? mail.trim() : "";
@@ -68,7 +95,8 @@ export function BotEditor({
     ...(gmail ? { gmail } : {}),
     ...(url.trim() ? { githubProject: projectBoardUrl(url) } : {}),
   };
-  const projectId = projects.find((p) => p.id === workspace)?.id;
+  const selectedWorkspace = workspaces.find((p) => p.id === workspace);
+  const projectId = selectedWorkspace?.id;
   const valid = bot || (validSources(sources) && (!workspace || projectId));
   return (
     <Dialog
@@ -201,17 +229,16 @@ export function BotEditor({
                   <Select value={workspace} onValueChange={(value) => setWorkspace(value ?? "")}>
                     <SelectTrigger id="bot-workspace">
                       <SelectValue>
-                        {projects.find((p) => p.id === workspace)?.title ??
-                          gt`Separate folder for this bot`}
+                        {selectedWorkspace?.label ?? gt`Separate folder for this bot`}
                       </SelectValue>
                     </SelectTrigger>
                     <SelectPopup>
                       <SelectItem value="">
                         <T>Separate folder for this bot</T>
                       </SelectItem>
-                      {projects.map((p) => (
-                        <SelectItem key={p.id} value={p.id}>
-                          {p.title}
+                      {workspaces.map((p) => (
+                        <SelectItem key={p.id} value={p.id} label={p.title}>
+                          {p.label}
                         </SelectItem>
                       ))}
                     </SelectPopup>
