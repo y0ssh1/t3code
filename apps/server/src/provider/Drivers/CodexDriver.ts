@@ -564,6 +564,7 @@ export const CodexDriver: ProviderDriver<
         Effect.provideService(FileSystem.FileSystem, fileSystem),
       ),
       gmailWatch: mail.watch,
+      refreshGmail: mail.invalidate,
       reviewBot: { available: textGeneration.canReviewPrivately, assess: textGeneration.assessBot },
       slack: {
         connect: slack.connect,

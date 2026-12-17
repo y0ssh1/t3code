@@ -24,6 +24,18 @@ Creating a bot leaves its inbox idle. Choose **Watch Gmail**, check just the acc
 
 The server keeps pending message IDs and recent findings, including subjects and references. A pause clears waiting mail. Resuming starts from that point. **Stop watching** clears the watch and its findings while retaining your threads. Start again to choose a different set of sources. Archiving pauses this watch and restoring leaves it paused.
 
+## Read Gemini meeting notes linked from email
+
+Connect Google Drive in the same Codex account you use for Gmail. For each additional mailbox, open **Google Drive → Connect another account** in Codex and sign in with the matching Google address. You can reuse these connections across bots. Personal does not need a separate Google OAuth app.
+
+On desktop or web, choose **Bots → your bot → Google Drive**. For a project bot without its own inboxes, start a project watch with the mailboxes you want first. Its Drive settings belong to that watch. Choose **Refresh accounts** if you just added a connection.
+
+Each inbox starts with Drive off. Pick **Gemini notes only** for Google meeting notifications or **All linked Docs** to include other Google Docs linked in messages. Choose **Save**. If a connection changes, select it again. The bot skips unavailable documents and never tries another account. These settings only control Personal’s linked document reader. Your existing Codex permissions stay the same.
+
+A Gmail watch checks links when it reviews new mail. A project watch looks for notes and document links in recent email, prioritizing meeting notifications. It checks up to six likely messages per selected inbox. The reader handles up to two direct Google Docs or Drive links per message. It skips attachments, other file types and links that require a redirect. A forwarded meeting notification may need **All linked Docs**.
+
+The review model receives short excerpts, with decisions and next steps given priority. A finding can include links to both the original email and the document. For an older message, choose **Ask bot** and identify the mailbox and message. Choosing **Off** stops future reads through this feature. Existing findings and conversations remain.
+
 ## Let a bot check back later
 
 On desktop or web, choose an automatic review limit for a Gmail, Slack or project watch. A review can flag something now, plan a follow-up or skip it. For example, if a supplier promises tracking details by 4 PM, the bot can wait until then to check the conversation. Waiting uses no model calls. The watch keeps looking for new information, so a new message or a changed project decision can prompt an earlier review.

@@ -5,6 +5,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   botMailUrl,
+  botDocumentUrl,
   botIssueUrl,
   type BotProfile,
   type BotList,
@@ -22,6 +23,7 @@ import {
   ArrowUpRightIcon,
   CheckIcon,
   ExternalLinkIcon,
+  FileTextIcon,
   MailIcon,
   MessageSquareIcon,
   CircleDotIcon,
@@ -37,6 +39,7 @@ import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { FollowUps } from "./FollowUps";
+import { DriveButton } from "./DriveButton";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import {
@@ -52,6 +55,7 @@ import { WatchSetup } from "./WatchSetup";
 
 export function WatchInbox({
   bot,
+  supportsDrive,
   environmentId,
   threads,
   disabled,
@@ -59,6 +63,7 @@ export function WatchInbox({
   onOpen,
 }: {
   bot: BotProfile;
+  supportsDrive: boolean;
   environmentId: EnvironmentId;
   threads: typeof BotList.Type.threads;
   disabled: boolean;
@@ -236,27 +241,50 @@ export function WatchInbox({
           }
           const url = e.kind === "issue" ? botIssueUrl(e) : botMailUrl(e.address, e.messageId);
           return (
-            <a
-              key={url}
-              href={url}
-              onClick={(event) => {
-                event.preventDefault();
-                void openLink(url, { event }).catch(console.error);
-              }}
-              className={linkClass}
-            >
-              {e.kind === "issue" ? (
-                <CircleDotIcon className="size-3.5" />
-              ) : (
-                <MailIcon className="size-3.5" />
-              )}
-              <span className="wrap-anywhere">
-                {e.kind === "issue" ? `${e.repository}#${e.number}` : e.address}
-              </span>
-              <span className="min-w-0 truncate">{e.kind === "issue" ? e.title : e.subject}</span>
-              {at}
-              <ExternalLinkIcon className="size-3" />
-            </a>
+            <div key={url}>
+              <a
+                href={url}
+                onClick={(event) => {
+                  event.preventDefault();
+                  void openLink(url, { event }).catch(console.error);
+                }}
+                className={linkClass}
+              >
+                {e.kind === "issue" ? (
+                  <CircleDotIcon className="size-3.5" />
+                ) : (
+                  <MailIcon className="size-3.5" />
+                )}
+                <span className="wrap-anywhere">
+                  {e.kind === "issue" ? `${e.repository}#${e.number}` : e.address}
+                </span>
+                <span className="min-w-0 truncate">{e.kind === "issue" ? e.title : e.subject}</span>
+                {at}
+                <ExternalLinkIcon className="size-3" />
+              </a>
+              {e.kind === "gmail" &&
+                e.documents?.map((d) => {
+                  const href = botDocumentUrl(e.address, d.id);
+                  return (
+                    <a
+                      className={linkClass}
+                      key={d.id}
+                      href={href}
+                      onClick={(event) => {
+                        event.preventDefault();
+                        void openLink(href, { event }).catch(console.error);
+                      }}
+                    >
+                      <FileTextIcon className="size-3.5" />
+                      <span>
+                        <T>Google Docs</T>
+                      </span>
+                      <span className="min-w-0 truncate">{d.title}</span>
+                      <ExternalLinkIcon className="size-3" />
+                    </a>
+                  );
+                })}
+            </div>
           );
         })}
         <div className="flex flex-wrap gap-2 pt-1">
@@ -303,6 +331,16 @@ export function WatchInbox({
             </span>
           </div>
           <div className="flex flex-wrap gap-1">
+            {supportsDrive && !bot.gmail && config.kind === "project" && (
+              <DriveButton
+                {...ref}
+                environmentId={environmentId}
+                instanceId={config.modelSelection.instanceId}
+                addresses={config.accounts}
+                current={details.drive}
+                disabled={busy}
+              />
+            )}
             {!paused && (
               <Button
                 size="sm"
@@ -366,6 +404,12 @@ export function WatchInbox({
             <span>{gt`Waiting for review · ${{ count: details.waiting }}`}</span>
           )}
         </div>
+        {!!details.driveUnavailable?.length && (
+          <p role="status" className="text-xs text-muted-foreground wrap-anywhere">
+            <T>Some linked documents could not be read. Check Drive access.</T>{" "}
+            {details.driveUnavailable.join(", ")}
+          </p>
+        )}
         {details.full && (
           <p role="alert" className="text-xs text-muted-foreground">
             <T>A mailbox queue is full. Review waiting messages to continue checking it.</T>

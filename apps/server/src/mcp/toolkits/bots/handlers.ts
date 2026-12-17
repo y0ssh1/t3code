@@ -1,5 +1,6 @@
 import {
   type BotError,
+  isBotThread,
   botGmailAddresses,
   OrchestratorMcpFailure,
   slackSelection,
@@ -52,6 +53,27 @@ export const layer = McpToolAccess.toLayer(BotToolkit, {
     Effect.gen(function* () {
       const service = yield* personalBots(caller);
       return yield* service.gmailAccounts(input).pipe(Effect.mapError(failure));
+    }),
+  ),
+  t3_bot_read_linked_docs: McpToolAccess.actsAsCaller(({ address, messageId }, caller) =>
+    Effect.gen(function* () {
+      const service = yield* personalBots(caller);
+      const thread = caller.caller;
+      const origin = caller.scope.thread;
+      if (!origin || origin.subagent || !thread || !isBotThread(thread.id) || thread.archivedAt)
+        return yield* new OrchestratorMcpFailure({
+          code: "capability_denied",
+          message: "Open this request in the Personal bot thread that has the selected mailbox.",
+        });
+      return yield* service
+        .readLinkedDocs({
+          threadId: thread.id,
+          projectId: thread.projectId,
+          instanceId: origin.providerInstanceId,
+          address,
+          messageId,
+        })
+        .pipe(Effect.mapError(failure));
     }),
   ),
   t3_bot_slack_channels: McpToolAccess.actsAsCaller(({ instanceId, query }, caller) =>

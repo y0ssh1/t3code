@@ -12,7 +12,12 @@ import type { Profile } from "./BotStore.ts";
 import { previousFinding, type Watch } from "./WatchState.ts";
 
 type Source = Exclude<BotEvidence, { kind: "issue" }>;
-export type Observation = { source: Source; text: string; links: readonly string[] };
+export type Observation = {
+  source: Source;
+  text: string;
+  links: readonly string[];
+  linkedDocs?: readonly { title: string; excerpt: string }[];
+};
 const normalize = (text: string) => text.normalize("NFKC").toLowerCase();
 const segmenter = new Intl.Segmenter("ja", { granularity: "word" });
 const common = new Set(
@@ -24,7 +29,11 @@ const common = new Set(
 function searchable(entry: Observation) {
   const source = entry.source;
   const text = normalize(
-    `${source.kind === "thread" ? source.title : source.subject} ${entry.text}`,
+    [
+      source.kind === "thread" ? source.title : source.subject,
+      entry.text,
+      ...(entry.linkedDocs?.map((doc) => `${doc.title} ${doc.excerpt}`) ?? []),
+    ].join(" "),
   );
   return {
     entry,
@@ -159,7 +168,9 @@ export function planReview(
           target: item.target,
           candidate: item.candidate,
         };
-        const excerpts = evidence.map(({ source, text }) => [source, text]);
+        const excerpts = evidence.map(({ source, text, linkedDocs }) =>
+          linkedDocs ? [source, text, linkedDocs] : [source, text],
+        );
         const basis = canonicalJsonDigest([notes, facts, date, excerpts]);
         const revision = canonicalJsonDigest([notes, facts, excerpts]);
         const seen = previous.get(topic);

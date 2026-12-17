@@ -79,6 +79,7 @@ export interface ProviderInstance {
   readonly orchestrationAdapter: ProviderAdapter.ProviderAdapter["Service"];
   readonly textGeneration: ProviderTextGeneration;
   readonly gmailAccounts?: Effect.Effect<BotGmailOptions["accounts"], BotError>;
+  readonly refreshGmail?: Effect.Effect<void>;
   readonly gmailWatch?: Effect.Effect<
     {
       readonly invalidate: Effect.Effect<void>;
@@ -87,6 +88,16 @@ export interface ProviderInstance {
             readonly identity: string;
             readonly search: (query: string, page?: string) => Effect.Effect<unknown, BotError>;
             readonly metadata: (messageId: string) => Effect.Effect<unknown, BotError>;
+            readonly drive?: Effect.Effect<
+              | {
+                  readonly identity: string;
+                  readonly message: (messageId: string) => Effect.Effect<unknown, BotError>;
+                  readonly metadata: (documentId: string) => Effect.Effect<unknown, BotError>;
+                  readonly document: (documentId: string) => Effect.Effect<unknown, BotError>;
+                }
+              | undefined,
+              BotError
+            >;
             readonly latestInThread?: (threadId: string) => Effect.Effect<unknown, BotError>;
           }
         | undefined;

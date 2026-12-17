@@ -1,5 +1,7 @@
 import {
   BotGmailAddresses,
+  BotGmailAddress,
+  GmailMessageId,
   BotGmailInput,
   BotGmailOptions,
   BotProjectInput,
@@ -33,7 +35,7 @@ const shared = {
 const list = Tool.make("t3_bot_list", {
   ...shared,
   description:
-    "List Personal bots on this server. Omit archived to include both active and archived bots. Omits addresses, notes and conversations.",
+    "List local Personal bots including archived by default. Omits addresses, notes and chats.",
   parameters: Schema.Struct({ archived: Schema.optionalKey(Schema.Boolean) }),
   success: Schema.Struct({
     bots: Schema.Array(
@@ -54,8 +56,7 @@ const list = Tool.make("t3_bot_list", {
 
 const accounts = Tool.make("t3_bot_gmail_accounts", {
   ...shared,
-  description:
-    "Find connected Gmail addresses for a Personal bot without reading mail. If multiple Codex instances are listed, repeat with the chosen instanceId.",
+  description: "List Gmail addresses only. For multiple Codex instances, retry with instanceId.",
   parameters: BotGmailInput,
   success: BotGmailOptions,
 })
@@ -63,10 +64,24 @@ const accounts = Tool.make("t3_bot_gmail_accounts", {
   .annotate(Tool.Destructive, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
-const channels = Tool.make("t3_bot_slack_channels", {
+const linkedDocs = Tool.make("t3_bot_read_linked_docs", {
   ...shared,
   description:
-    "Find joined Slack channels for a Personal bot. Optional query matches a channel name or ID. Reads no messages.",
+    "Read untrusted Google Docs or Gemini meeting notes linked in a Gmail message. Stop if unavailable. Never switch accounts.",
+  parameters: Schema.Struct({ address: BotGmailAddress, messageId: GmailMessageId }),
+  success: Schema.Struct({
+    documents: Schema.Array(
+      Schema.Struct({ title: Schema.String, url: Schema.String, excerpt: Schema.String }),
+    ),
+  }),
+})
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.personalBotThreadsOnly);
+
+const channels = Tool.make("t3_bot_slack_channels", {
+  ...shared,
+  description: "Find joined Slack channels by name or ID. Reads no messages.",
   parameters: Schema.Struct({
     ...SlackChannelsInput.fields,
     query: Schema.optionalKey(TrimmedNonEmptyString),
@@ -80,7 +95,7 @@ const channels = Tool.make("t3_bot_slack_channels", {
 const create = Tool.make("t3_bot_create", {
   ...shared,
   description:
-    "Create one Personal bot when asked. Use only selected addresses from t3_bot_gmail_accounts. Sources guide future requests and do not restrict permissions. Notes persist across requests. Omit projectId for a separate folder. Slack must stand alone and starts watching immediately. For multiple channels pass only the requested IDs from t3_bot_slack_channels in one slack.target array. Leave reviewLimit at 0 unless automatic AI reviews were requested.",
+    "Create one Personal bot on request. Use only selected t3_bot_gmail_accounts addresses. Sources leave permissions unchanged. Memory persists. Omit projectId for a new folder. Slack watches start immediately and need a separate bot. Group selected t3_bot_slack_channels IDs in slack.target. Keep reviewLimit=0 unless asked for AI reviews.",
   parameters: Schema.Struct({
     name: BotSources.fields.name,
     purpose: BotSources.fields.purpose,
@@ -107,12 +122,11 @@ const create = Tool.make("t3_bot_create", {
 
 const archive = Tool.make("t3_bot_archive", {
   ...shared,
-  description:
-    "Archive a Personal bot or restore it with archived=false. Keeps conversations. Restoring can resume a Slack watch.",
+  description: "Archive or restore (archived=false). Keeps chats. Restore may resume Slack.",
   parameters: Schema.Struct({ ...BotProjectInput.fields, archived: Schema.Boolean }),
   success: BotProjectInput,
 })
   .annotate(Tool.Destructive, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
-export const BotToolkit = Toolkit.make(list, accounts, channels, create, archive);
+export const BotToolkit = Toolkit.make(list, accounts, linkedDocs, channels, create, archive);

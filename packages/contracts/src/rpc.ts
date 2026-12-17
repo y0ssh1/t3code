@@ -5,6 +5,8 @@ import {
   BotWatchCommand,
   BotGmailInput,
   BotGmailOptions,
+  BotDriveInput,
+  BotDriveAccounts,
   SlackAppCommand,
   SlackAppStatus,
   SlackAppError,
@@ -771,6 +773,7 @@ export const WS_METHODS = {
   // Issue tracking methods
   botsList: "bots.list",
   botsGmailAccounts: "bots.gmailAccounts",
+  botsDriveAccounts: "bots.driveAccounts",
   botsSlackChannels: "bots.slackChannels",
   botsChange: "bots.change",
   botsProject: "bots.project",
@@ -1619,6 +1622,11 @@ const WsBotsSlackChannelsRpc = Rpc.make(WS_METHODS.botsSlackChannels, {
   payload: SlackChannelsInput,
   success: SlackChannels,
   error: BotError,
+});
+const WsBotsDriveAccountsRpc = Rpc.make(WS_METHODS.botsDriveAccounts, {
+  payload: BotDriveInput,
+  success: BotDriveAccounts,
+  error: BotRpcError,
 });
 const WsBotsGmailAccountsRpc = Rpc.make(WS_METHODS.botsGmailAccounts, {
   payload: BotGmailInput,
@@ -2801,6 +2809,7 @@ export class RpcScopeAuthorization extends RpcMiddleware.Service<RpcScopeAuthori
 export const WsRpcGroup = RpcGroup.make(
   WsBotsListRpc,
   WsBotsGmailAccountsRpc,
+  WsBotsDriveAccountsRpc,
   WsBotsSlackChannelsRpc,
   WsBotsChangeRpc,
   WsBotsProjectRpc,

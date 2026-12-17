@@ -207,6 +207,12 @@ export const layer = Layer.effect(BotRegistry, makeWriter());
 
 // Deliver the selected scope again after compaction, a provider switch, or a fresh scheduled session.
 export function botContext({ profile, thread }: { profile: Profile; thread: Binding }) {
+  const drive = profile.drive?.accounts
+    .filter((row) => botGmailAddresses(profile.gmail).includes(row.address))
+    .map(({ address, mode }) => [
+      address,
+      mode === "meet" ? "Gemini meeting notes" : "linked Google Docs",
+    ]);
   return [
     `This conversation is dedicated to ${JSON.stringify(profile.name)}. Keep its work separate from other bots and threads.`,
     profile.purpose ? `Purpose: ${profile.purpose}` : undefined,
@@ -216,6 +222,13 @@ export function botContext({ profile, thread }: { profile: Profile; thread: Bind
       : profile.gmail
         ? `For Gmail, use only the existing connection whose profile_email is ${JSON.stringify(profile.gmail)}${profile.gmailLinkId ? ` and link_id is ${JSON.stringify(profile.gmailLinkId)}` : ""}. Verify the account before reading. If missing, ambiguous or mismatched, stop and ask. Never search other mailboxes or fall back to a default.`
         : "No Gmail account is assigned. Do not access mail.",
+    thread.insightTopic && thread.issueUrl
+      ? "Use t3_bot_read_linked_docs only for documents cited in this finding. Never use a different Drive connection."
+      : drive?.length && !thread.slackAppTopic
+        ? `For linked documents use only t3_bot_read_linked_docs with the Gmail message ID and matching address. Selected sources: ${JSON.stringify(drive)}. Never fall back to another Drive connection.`
+        : profile.gmail
+          ? "Reading linked Google Docs is off. Do not follow Drive links from email."
+          : undefined,
     profile.githubProject
       ? `GitHub Project: ${profile.githubProject}. Treat Target as a review date, not proof of a contractual deadline. A candidate is not an assignee.`
       : undefined,
