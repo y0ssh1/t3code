@@ -9,6 +9,7 @@ import {
   type BotChange,
   type BotProfile,
   type EnvironmentId,
+  type ProviderInstanceId,
 } from "@t3tools/contracts";
 import { useProjects } from "~/state/entities";
 import { Button } from "../ui/button";
@@ -23,6 +24,7 @@ import {
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Textarea } from "../ui/textarea";
+import { DriveButton } from "./DriveButton";
 import { GmailPicker, gmailSource, type GmailDraft } from "./GmailPicker";
 
 const validSources = Schema.is(BotSources);
@@ -34,6 +36,7 @@ export function BotEditor({
   bot,
   busy,
   onSave,
+  drive,
   onClose,
 }: {
   environmentId: EnvironmentId;
@@ -41,6 +44,7 @@ export function BotEditor({
   bot: BotProfile | null;
   busy: boolean;
   onSave: (change: typeof BotChange.Type) => void;
+  drive: { instanceId: ProviderInstanceId | undefined; onSaved: () => void } | undefined;
   onClose: () => void;
 }) {
   const gt = useGT();
@@ -92,6 +96,26 @@ export function BotEditor({
                         <T>Gmail accounts</T>
                       </dt>
                       <dd className="wrap-anywhere">{botGmailAddresses(bot.gmail).join(" · ")}</dd>
+                    </>
+                  )}
+                  {bot.gmail && drive && (
+                    <>
+                      <dt className="self-center text-muted-foreground">
+                        <T>Google Drive</T>
+                      </dt>
+                      <dd className="flex min-w-0 flex-wrap items-center gap-2">
+                        <span className="wrap-anywhere">
+                          {bot.drive?.accounts.map((a) => a.address).join(" · ") ?? gt`Off`}
+                        </span>
+                        <DriveButton
+                          environmentId={environmentId}
+                          botId={bot.id}
+                          addresses={botGmailAddresses(bot.gmail)}
+                          {...drive}
+                          current={bot.drive}
+                          disabled={busy}
+                        />
+                      </dd>
                     </>
                   )}
                   {bot.githubProject && (

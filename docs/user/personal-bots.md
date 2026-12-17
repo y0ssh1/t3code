@@ -28,7 +28,7 @@ The server keeps pending message IDs and recent findings, including subjects and
 
 Connect Google Drive in the same Codex account you use for Gmail. For each additional mailbox, open **Google Drive → Connect another account** in Codex and sign in with the matching Google address. You can reuse these connections across bots. Personal does not need a separate Google OAuth app.
 
-On desktop or web, choose **Bots → your bot → Google Drive**. For a board, go to **Boards → Bots**, select a bot and start a project watch with the mailboxes you want first. Its Drive settings belong to that watch. Choose **Refresh accounts** if you just added a connection.
+Open **Bots → your bot → Bot context** and choose **Edit** next to **Google Drive**. For a board bot without Gmail, open **Boards → Bots**, start a project watch with the mailboxes you want, then choose **Google Drive** on that watch. Choose **Refresh accounts** if you just added a connection.
 
 Each inbox starts with Drive off. Pick **Gemini notes only** for Google meeting notifications or **All linked Docs** to include other Google Docs linked in messages. Choose **Save**. If a connection changes, select it again. The bot skips unavailable documents and never tries another account. These settings only control Personal’s linked document reader. Your existing Codex permissions stay the same.
 

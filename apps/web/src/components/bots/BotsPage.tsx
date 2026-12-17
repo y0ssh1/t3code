@@ -15,6 +15,7 @@ import {
   type BotProjectItem,
   type EnvironmentId,
   type ModelSelection,
+  type ProviderInstanceId,
   type ThreadId,
   type SlackAlert,
 } from "@t3tools/contracts";
@@ -55,7 +56,6 @@ import { SidebarInset } from "../ui/sidebar";
 import { toastManager } from "../ui/toast";
 import { Badge } from "../ui/badge";
 import { WatchInbox } from "./WatchInbox";
-import { DriveButton } from "./DriveButton";
 import { SlackInbox } from "./SlackInbox";
 import { SlackAppButton } from "./SlackAppButton";
 import { SlackSetup } from "./SlackSetup";
@@ -175,11 +175,16 @@ function BotLibrary({
       : null,
   );
   const change = useAtomCommand(serverEnvironment.changeBot);
-  const [editor, setEditor] = useState<BotProfile | "new" | { watch: BotProfile | null } | null>(
-    null,
-  );
+  const [editor, setEditor] = useState<
+    | "new"
+    | { id: string; instanceId?: ProviderInstanceId | undefined }
+    | { watch: BotProfile | null }
+    | null
+  >(null);
   const [saving, setSaving] = useState(false);
   const profiles = library.data?.profiles ?? [];
+  const editing = editor && editor !== "new" && "id" in editor ? editor : null;
+  const context = editing ? profiles.find((profile) => profile.id === editing.id) : null;
   const active = profiles.filter((bot) => !bot.archived);
   const archived = profiles.filter((bot) => bot.archived);
   const selected = profiles.find((entry) => entry.id === botId);
@@ -334,7 +339,7 @@ function BotLibrary({
                       <button
                         type="button"
                         className="truncate text-left hover:text-foreground hover:underline"
-                        onClick={() => setEditor(b)}
+                        onClick={() => setEditor({ id: b.id })}
                       >
                         {b.name}
                       </button>
@@ -359,7 +364,7 @@ function BotLibrary({
                 </p>
                 <BoardLinks boards={joined} environmentId={environmentId} />
                 <div className="flex flex-wrap justify-center gap-2">
-                  <Button size="sm" variant="outline" onClick={() => setEditor(bot)}>
+                  <Button size="sm" variant="outline" onClick={() => setEditor({ id: bot.id })}>
                     <T>Bot context</T>
                   </Button>
                   <Button
@@ -386,7 +391,7 @@ function BotLibrary({
                 bot={bot}
                 environmentId={environmentId}
                 threads={library.data.threads.filter((t) => t.botId === bot.id)}
-                edit={() => setEditor(bot)}
+                edit={(instanceId) => setEditor({ id: bot.id, instanceId })}
                 saving={saving}
                 save={(input) => void save(input)}
                 refresh={library.refresh}
@@ -420,11 +425,19 @@ function BotLibrary({
           onClose={() => setEditor(null)}
         />
       ) : (
-        editor !== null && (
+        (editor === "new" || context) && (
           <BotEditor
             environmentId={environmentId}
             supportsGmail={supportsGmail}
-            bot={editor === "new" ? null : editor}
+            bot={context ?? null}
+            drive={
+              supportsDrive && context?.gmail && !context.archived
+                ? {
+                    instanceId: editing?.instanceId ?? context.drive?.instanceId,
+                    onSaved: library.refresh,
+                  }
+                : undefined
+            }
             busy={saving}
             onSave={(input) => void save(input)}
             onClose={() => setEditor(null)}
@@ -486,7 +499,7 @@ function BotDetail({
   supportsSlackApps: boolean;
   configureSlack: (() => void) | undefined;
   threads: typeof BotList.Type.threads;
-  edit: () => void;
+  edit: (instanceId: ProviderInstanceId | undefined) => void;
   saving: boolean;
   save: (input: typeof BotChange.Type) => void;
   refresh: () => void;
@@ -589,17 +602,6 @@ function BotDetail({
             )}
           </div>
           <div className="flex flex-wrap gap-2">
-            {supportsDrive && bot.gmail && (
-              <DriveButton
-                environmentId={environmentId}
-                botId={bot.id}
-                addresses={botGmailAddresses(bot.gmail)}
-                instanceId={gmailInstance ?? model?.instanceId}
-                current={bot.drive}
-                disabled={saving || busy}
-                onSaved={refresh}
-              />
-            )}
             {supportsSlackApps && (
               <SlackAppButton
                 environmentId={environmentId}
@@ -608,7 +610,12 @@ function BotDetail({
                 onReview={(topic) => void openThread(true, undefined, undefined, topic)}
               />
             )}
-            <Button size="sm" variant="outline" disabled={busy} onClick={edit}>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() => edit(gmailInstance ?? model?.instanceId)}
+            >
               <BookOpenIcon />
               <T>Bot context</T>
             </Button>

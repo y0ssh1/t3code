@@ -36,13 +36,19 @@ export function DriveButton(props: Props) {
   if (!allowed || !props.addresses.length) return null;
   return (
     <>
-      <Button variant="outline" size="sm" disabled={props.disabled} onClick={() => setOpen(true)}>
-        <FilesIcon />
-        <T>Google Drive</T>
-        {props.current && (
-          <span className="text-muted-foreground">· {props.current.accounts.length}</span>
-        )}
-      </Button>
+      {props.watchId ? (
+        <Button variant="outline" size="sm" disabled={props.disabled} onClick={() => setOpen(true)}>
+          <FilesIcon />
+          <T>Google Drive</T>
+          {props.current && (
+            <span className="text-muted-foreground">· {props.current.accounts.length}</span>
+          )}
+        </Button>
+      ) : (
+        <Button variant="outline" size="xs" disabled={props.disabled} onClick={() => setOpen(true)}>
+          <T>Edit</T>
+        </Button>
+      )}
       {open && <DriveDialog {...props} onClose={() => setOpen(false)} />}
     </>
   );
