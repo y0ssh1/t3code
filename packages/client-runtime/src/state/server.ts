@@ -2598,6 +2598,11 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.botsSlackChannels,
       staleTimeMs: 60_000,
     }),
+    botDriveAccounts: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:personal-bots:drive-accounts",
+      tag: WS_METHODS.botsDriveAccounts,
+      staleTimeMs: 30_000,
+    }),
     botGmailAccounts: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:personal-bots:gmail-accounts",
       tag: WS_METHODS.botsGmailAccounts,

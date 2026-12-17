@@ -1,5 +1,6 @@
 import {
   BotError,
+  BotDrive,
   BotGmailAddress,
   BotInsight,
   BotWatchConfig,
@@ -38,6 +39,7 @@ const Watch = Schema.Struct({
   watchId: BotWatchStatus.fields.watchId,
   scope: Schema.String,
   config: BotWatchConfig,
+  drive: Schema.optionalKey(BotDrive),
   paused: Schema.Boolean,
   since: Schema.Number,
   checked: Schema.Number,

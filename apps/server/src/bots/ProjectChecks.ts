@@ -16,6 +16,7 @@ import type { Profile } from "./BotStore.ts";
 import type { GitHubProjects } from "./GitHubProjects.ts";
 import * as FollowUps from "./FollowUps.ts";
 import * as MailChecks from "./MailChecks.ts";
+import * as LinkedDocs from "./LinkedDocs.ts";
 import { planReview, type Observation } from "./ProjectReview.ts";
 import { budget, type Watch } from "./WatchState.ts";
 
@@ -54,6 +55,10 @@ export function receive(
 const mailForProject = Effect.fn("ProjectChecks.mailForProject")(function* (
   gmail: Gmail,
   watch: Watch,
+  profile: Profile,
+  driveErrors: Set<string>,
+  cache: LinkedDocs.Cache,
+  now: number,
 ) {
   const sources = yield* Effect.forEach(
     watch.mail,
@@ -65,6 +70,8 @@ const mailForProject = Effect.fn("ProjectChecks.mailForProject")(function* (
           return yield* new BotError({ reason: "gmail" });
         }
         const observations: Observation[] = [];
+        const selection = LinkedDocs.selected(profile, watch, box.address);
+        const candidates: { index: number; priority: number }[] = [];
         const threads = new Set<string>();
         let cursor: string | undefined;
         for (let n = 0; n < 2; n++) {
@@ -84,6 +91,15 @@ const mailForProject = Effect.fn("ProjectChecks.mailForProject")(function* (
             )
               continue;
             threads.add(thread);
+            if (selection) {
+              const priority = LinkedDocs.candidate(
+                selection.mode,
+                message.from_,
+                message.subject,
+                message.snippet,
+              );
+              if (priority) candidates.push({ index: observations.length, priority });
+            }
             observations.push({
               source: {
                 kind: "gmail",
@@ -98,6 +114,26 @@ const mailForProject = Effect.fn("ProjectChecks.mailForProject")(function* (
           }
           if (!page.next_page_token) break;
           cursor = page.next_page_token;
+        }
+        if (selection && candidates.length) {
+          const linked = yield* LinkedDocs.review(reader, selection, driveErrors, cache, now);
+          yield* Effect.forEach(
+            candidates.sort((a, b) => b.priority - a.priority).slice(0, 6),
+            ({ index }) =>
+              Effect.gen(function* () {
+                const row = observations[index]!;
+                if (row.source.kind !== "gmail") return;
+                const documents = yield* linked(row.source.messageId);
+                if (documents.length) {
+                  row.source = { ...row.source, ...LinkedDocs.evidence(documents) };
+                  row.linkedDocs = documents.map(({ title, excerpt }) => ({
+                    title,
+                    excerpt: excerpt.slice(0, documents.length === 1 ? 1100 : 600),
+                  }));
+                }
+              }),
+            { concurrency: 2, discard: true },
+          );
         }
         return observations;
       }),
@@ -129,12 +165,13 @@ const compare = Effect.fn("ProjectChecks.compare")(function* (input: {
       reviewWindow: row.date,
       previous: row.previous,
       followUp: FollowUps.context(row.recheck),
-      observations: row.evidence.map(({ source, text }, evidence) => ({
+      observations: row.evidence.map(({ source, text, linkedDocs }, evidence) => ({
         evidence,
         kind: source.kind,
         title: source.kind === "gmail" ? source.subject : source.title,
         at: FollowUps.localTime(source.at),
         excerpt: text,
+        ...(linkedDocs ? { linkedDocs } : {}),
       })),
     })),
   }).pipe(Effect.mapError(BotError.wrap("analysis")));
@@ -202,6 +239,8 @@ export const scan = Effect.fn("ProjectChecks.scan")(function* (input: {
   manual: boolean;
   github: GitHubProjects["Service"];
   gmail: Gmail;
+  driveErrors: Set<string>;
+  cache: LinkedDocs.Cache;
   reviewer: Reviewer;
   save: (
     next: Watch,
@@ -212,7 +251,7 @@ export const scan = Effect.fn("ProjectChecks.scan")(function* (input: {
 }) {
   const { watch, config, profile, feed, now, manual, github, gmail, reviewer, save } = input;
   const board = yield* github.read(config.githubProject, true);
-  const mail = yield* mailForProject(gmail, watch);
+  const mail = yield* mailForProject(gmail, watch, profile, input.driveErrors, input.cache, now);
   const plan = planReview(board, config, watch, profile, feed.sources, mail, now, manual);
   const open = new Set(
     board.items.flatMap(({ issue }) => (issue && !issue.closed ? [botIssueUrl(issue)] : [])),

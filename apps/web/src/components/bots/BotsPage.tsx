@@ -53,6 +53,7 @@ import { SidebarInset } from "../ui/sidebar";
 import { toastManager } from "../ui/toast";
 import { Badge } from "../ui/badge";
 import { WatchInbox } from "./WatchInbox";
+import { DriveButton } from "./DriveButton";
 import { SlackInbox } from "./SlackInbox";
 import { SlackAppButton } from "./SlackAppButton";
 import { SlackSetup } from "./SlackSetup";
@@ -112,6 +113,7 @@ export function BotsPage({
           environmentId={selected.environmentId}
           botId={botId}
           supportsWatches={!!selected.serverConfig?.environment.capabilities.botWatches}
+          supportsDrive={!!selected.serverConfig?.environment.capabilities.botDrive}
           supportsSlackApps={!!selected.serverConfig?.environment.capabilities.botSlackApps}
           supportsSlack={!!selected.serverConfig?.environment.capabilities.slackWatch}
           supportsSlackChannels={!!selected.serverConfig?.environment.capabilities.botSlackChannels}
@@ -130,6 +132,7 @@ export function BotsPage({
 
 function BotLibrary({
   supportsWatches,
+  supportsDrive,
   supportsSlackApps,
   supportsSlack,
   supportsSlackChannels,
@@ -139,6 +142,7 @@ function BotLibrary({
 }: {
   environmentId: EnvironmentId;
   supportsWatches: boolean;
+  supportsDrive: boolean;
   supportsSlackApps: boolean;
   supportsSlack: boolean;
   supportsSlackChannels: boolean;
@@ -349,6 +353,7 @@ function BotLibrary({
             ) : bot ? (
               <BotDetail
                 supportsWatches={supportsWatches}
+                supportsDrive={supportsDrive}
                 supportsSlackApps={supportsSlackApps}
                 key={bot.id}
                 bot={bot}
@@ -404,6 +409,7 @@ function BotLibrary({
 
 function BotDetail({
   supportsWatches,
+  supportsDrive,
   supportsSlackApps,
   environmentId,
   bot,
@@ -416,6 +422,7 @@ function BotDetail({
   environmentId: EnvironmentId;
   bot: BotProfile;
   supportsWatches: boolean;
+  supportsDrive: boolean;
   supportsSlackApps: boolean;
   threads: typeof BotList.Type.threads;
   edit: () => void;
@@ -512,6 +519,17 @@ function BotDetail({
             )}
           </div>
           <div className="flex flex-wrap gap-2">
+            {supportsDrive && bot.gmail && (
+              <DriveButton
+                environmentId={environmentId}
+                botId={bot.id}
+                addresses={botGmailAddresses(bot.gmail)}
+                instanceId={gmailInstance ?? model?.instanceId}
+                current={bot.drive}
+                disabled={saving || busy}
+                onSaved={refresh}
+              />
+            )}
             {supportsSlackApps && (
               <SlackAppButton
                 environmentId={environmentId}
@@ -597,6 +615,7 @@ function BotDetail({
       {supportsWatches && (bot.gmail || bot.githubProject) && (
         <WatchInbox
           bot={bot}
+          supportsDrive={supportsDrive}
           environmentId={environmentId}
           threads={threads}
           disabled={saving || busy}

@@ -1,5 +1,14 @@
 import {
   BotError,
+  botDocumentUrl,
+  botIssueUrl,
+  botGmailAddresses,
+  type BotDrive,
+  type BotDocument,
+  type BotDriveInput,
+  type ProjectId,
+  type ThreadId,
+  type ProviderInstanceId,
   type BotWatchCommand,
   type BotWatchInput,
   type BotWatchStatus,
@@ -24,6 +33,7 @@ import * as FollowUps from "./FollowUps.ts";
 import * as GitHubProjects from "./GitHubProjects.ts";
 import * as ProjectChecks from "./ProjectChecks.ts";
 import * as MailChecks from "./MailChecks.ts";
+import * as LinkedDocs from "./LinkedDocs.ts";
 import * as WatchState from "./WatchState.ts";
 
 type Watch = WatchState.Watch;
@@ -57,6 +67,8 @@ export const make = Effect.fn("BotWatches.make")(function* () {
   const previews = new Map<string, MailChecks.Previews>();
   const savedAt = new Map<string, number>();
   const lastErrors = new Map<string, readonly string[]>();
+  const driveErrors = new Map<string, Set<string>>();
+  const documents = new Map<string, LinkedDocs.Cache>();
   let unavailable = false;
   const publish = Effect.fn("BotWatches.publish")(function* (w: Watch, status?: Status) {
     const now = yield* nowMillis;
@@ -74,6 +86,8 @@ export const make = Effect.fn("BotWatches.make")(function* () {
         latest: pending[0]?.at ?? null,
         details: {
           config: w.config,
+          ...(w.drive ? { drive: w.drive } : {}),
+          driveUnavailable: [...(driveErrors.get(w.botId) ?? [])],
           ...(feed
             ? {
                 syncedAt: DateTime.formatIso(DateTime.makeUnsafe(feed.received)),
@@ -117,6 +131,8 @@ export const make = Effect.fn("BotWatches.make")(function* () {
       feeds.delete(botId);
       compared.delete(botId);
       lastErrors.delete(botId);
+      driveErrors.delete(botId);
+      documents.delete(botId);
       savedAt.delete(botId);
     }
   }, Effect.uninterruptible);
@@ -149,6 +165,105 @@ export const make = Effect.fn("BotWatches.make")(function* () {
     const profile = (yield* store.read()).profiles.find((b) => b.id === botId);
     if (!profile || profile.archived) return yield* new BotError({ reason: "missing" });
     return profile;
+  });
+
+  const withMail = Effect.fn("BotWatches.withMail")(function* <A>(
+    instanceId: ProviderInstanceId,
+    refresh: boolean,
+    use: (mail: Gmail) => Effect.Effect<A, BotError>,
+  ) {
+    return yield* gate.execute(
+      instanceId,
+      Effect.gen(function* () {
+        const instance = yield* registry.getInstance(instanceId);
+        if (!instance?.enabled || !instance.gmailWatch)
+          return yield* new BotError({ reason: "gmail" });
+        if (refresh && instance.refreshGmail) yield* instance.refreshGmail;
+        return yield* use(yield* instance.gmailWatch);
+      }).pipe(Effect.scoped),
+    );
+  });
+
+  const driveAccounts = ({ instanceId, accounts }: typeof BotDriveInput.Type) =>
+    withMail(instanceId, true, (mail) => LinkedDocs.options(mail, accounts));
+
+  const verifyDrive = Effect.fn("BotWatches.verifyDrive")(function* (drive: BotDrive) {
+    const [first, ...rest] = drive.accounts;
+    const matches = yield* withMail(drive.instanceId, false, (mail) =>
+      LinkedDocs.options(mail, [first.address, ...rest.map((r) => r.address)]),
+    );
+    if (
+      !drive.accounts.every((a) =>
+        matches.some((m) => a.address === m.address && a.identity === m.identity),
+      )
+    )
+      return yield* new BotError({ reason: "drive" });
+  });
+
+  type LinkedRequest = {
+    threadId: ThreadId;
+    projectId: ProjectId;
+    instanceId: ProviderInstanceId;
+    address: string;
+    messageId: string;
+  };
+  const linkedAccess = Effect.fn("BotWatches.linkedAccess")(function* ({
+    threadId,
+    projectId,
+    instanceId,
+    address,
+    messageId,
+  }: LinkedRequest) {
+    const { profile, thread } = yield* store.binding(threadId, projectId, instanceId);
+    if (profile.archived || profile.slack || thread.slackAppTopic) return yield* invalid();
+    const mailbox = botGmailAddresses(profile.gmail).includes(address);
+    let grant = profile.drive;
+    let only: readonly BotDocument[] | undefined;
+    if (thread.issueUrl && thread.insightTopic) {
+      // An issue finding can revisit only its own cited messages and documents.
+      const watch = watches.get(profile.id);
+      const finding = watch?.alerts.find(
+        (a) => a.topic === thread.insightTopic && a.version === thread.insightVersion,
+      );
+      const issue = finding?.evidence[0];
+      const source = finding?.evidence.find(
+        (e) => e.kind === "gmail" && e.address === address && e.messageId === messageId,
+      );
+      if (
+        !watch ||
+        watch.paused ||
+        watch.config.kind !== "project" ||
+        !watch.config.accounts.some((a) => a === address) ||
+        issue?.kind !== "issue" ||
+        botIssueUrl(issue) !== thread.issueUrl ||
+        source?.kind !== "gmail" ||
+        !source.documents?.length
+      )
+        return yield* invalid();
+      only = source.documents;
+      if (!mailbox) grant = watch.drive;
+    } else if (!mailbox) return yield* invalid();
+    const row = grant?.accounts.find((entry) => entry.address === address);
+    if (!row || grant?.instanceId !== instanceId) return yield* invalid();
+    return { profile, row, only };
+  });
+  const readLinkedDocs = Effect.fn("BotWatches.readLinkedDocs")(function* (input: LinkedRequest) {
+    const { instanceId, address, messageId } = input;
+    const access = yield* linkedAccess(input);
+    const { profile, row, only } = access;
+    const documents = yield* withMail(instanceId, false, (mail) => {
+      const reader = mail.mailbox(address);
+      if (!reader || !MailChecks.matches(profile, address, reader)) return Effect.fail(invalid());
+      return LinkedDocs.read(reader, row, messageId, only ? { only } : {});
+    });
+    if (!Equal.equals(access, yield* linkedAccess(input))) return yield* invalid();
+    return {
+      documents: documents.map(({ id, title, excerpt }) => ({
+        title,
+        excerpt,
+        url: botDocumentUrl(address, id),
+      })),
+    };
   });
   const active = Effect.fn("BotWatches.active")(function* (watch: Watch) {
     const current = watches.get(watch.botId);
@@ -196,6 +311,8 @@ export const make = Effect.fn("BotWatches.make")(function* () {
     return yield* withProvider(watch.config, (gmail, reviewer) =>
       Effect.gen(function* () {
         const blocked: string[] = [];
+        const unavailableDocs = driveErrors.get(watch.botId) ?? new Set<string>();
+        driveErrors.set(watch.botId, unavailableDocs);
         const save = Effect.fn("BotWatches.checkpoint")(function* (
           next: Watch,
           reserve: boolean,
@@ -206,7 +323,9 @@ export const make = Effect.fn("BotWatches.make")(function* () {
           if (
             (feed && feeds.get(watch.botId)?.digest !== feed.digest) ||
             profile.purpose !== latest.profile.purpose ||
-            profile.memory !== latest.profile.memory
+            profile.memory !== latest.profile.memory ||
+            !Equal.equals(profile.drive, latest.profile.drive) ||
+            !Equal.equals(watch.drive, latest.current.drive)
           )
             return yield* stale();
           const value = {
@@ -249,6 +368,11 @@ export const make = Effect.fn("BotWatches.make")(function* () {
         }, store.write.withPermit);
         if (watch.config.kind === "project") {
           if (!feed) return yield* stale();
+          const cache: LinkedDocs.Cache = documents.get(watch.botId) ?? new Map();
+          for (const [key, item] of cache) {
+            if (manual || now - item.at >= 15 * 60_000) cache.delete(key);
+          }
+          documents.set(watch.botId, cache);
           yield* ProjectChecks.scan({
             watch,
             config: watch.config,
@@ -258,6 +382,8 @@ export const make = Effect.fn("BotWatches.make")(function* () {
             manual,
             github,
             gmail,
+            driveErrors: unavailableDocs,
+            cache,
             reviewer,
             save,
           });
@@ -301,6 +427,7 @@ export const make = Effect.fn("BotWatches.make")(function* () {
           now,
           manual,
           preview,
+          unavailableDocs,
           () =>
             save(charged(), true).pipe(
               Effect.tap(() => {
@@ -357,6 +484,8 @@ export const make = Effect.fn("BotWatches.make")(function* () {
     const id = profile.id;
     const watch = watches.get(id);
     if (!watch) return;
+    documents.delete(id);
+    driveErrors.delete(id);
     if (profile.archived || watch.paused || watch.scope !== BotStore.scopeRevision(profile)) {
       yield* FiberMap.remove(workers, id);
       previews.delete(id);
@@ -391,6 +520,7 @@ export const make = Effect.fn("BotWatches.make")(function* () {
 
   const change = Effect.fn("BotWatches.change")(function* (input: BotWatchCommand) {
     const { botId } = input;
+    if (input.type === "drive" && input.drive) yield* verifyDrive(input.drive);
     if (input.type === "start") {
       const profile = yield* profileFor(botId);
       const { config } = input;
@@ -436,6 +566,27 @@ export const make = Effect.fn("BotWatches.make")(function* () {
         const profile = yield* profileFor(botId);
         const watch = watches.get(botId);
         if (watch?.watchId !== input.watchId) return yield* stale();
+        if (input.type === "drive") {
+          if (
+            profile.gmail ||
+            watch.config.kind !== "project" ||
+            (input.drive &&
+              !LinkedDocs.allowed(
+                input.drive,
+                watch.config.modelSelection.instanceId,
+                watch.config.accounts,
+              ))
+          )
+            return yield* invalid();
+          yield* FiberMap.remove(workers, botId);
+          const { drive: _drive, ...current } = watch;
+          const updated = input.drive ? { ...current, drive: input.drive } : current;
+          yield* persist(botId, updated);
+          driveErrors.delete(botId);
+          compared.delete(botId);
+          yield* configure(profile);
+          return;
+        }
         if (input.type === "threads") {
           if (
             watch.config.kind !== "project" ||
@@ -521,5 +672,14 @@ export const make = Effect.fn("BotWatches.make")(function* () {
     if (!alert) return yield* stale();
     return alert;
   });
-  return { start, configure, change, subscribe, insight };
+  return {
+    start,
+    configure,
+    change,
+    subscribe,
+    insight,
+    driveAccounts,
+    verifyDrive,
+    readLinkedDocs,
+  };
 });

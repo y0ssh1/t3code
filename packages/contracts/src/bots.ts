@@ -292,6 +292,26 @@ export const BotGmailOptions = Schema.Struct({
 });
 export type BotGmailOptions = typeof BotGmailOptions.Type;
 
+export const BotDriveInput = Schema.Struct({
+  instanceId: ProviderInstanceId,
+  accounts: BotGmailAddresses,
+});
+const DriveAccount = Schema.Struct({ address: BotGmailAddress, identity: Digest });
+export const BotDriveAccounts = Schema.Array(DriveAccount);
+export const BotDrive = Schema.Struct({
+  instanceId: ProviderInstanceId,
+  accounts: Schema.NonEmptyArray(
+    Schema.Struct({ ...DriveAccount.fields, mode: Schema.Literals(["meet", "docs"]) }),
+  ).check(
+    Schema.isMaxLength(32),
+    Schema.makeFilter(
+      (rows) => new Set(rows.map((r) => r.address.toLowerCase())).size === rows.length,
+    ),
+  ),
+});
+export type BotDrive = typeof BotDrive.Type;
+const DriveChange = { type: Schema.Literal("drive"), drive: Schema.NullOr(BotDrive) };
+
 const GitHubProjectUrl = TrimmedNonEmptyString.check(
   Schema.isPattern(
     /^https:\/\/github\.com\/(?:orgs|users)\/[a-zA-Z0-9-]{1,100}\/projects\/[1-9]\d{0,8}$/,
@@ -320,6 +340,7 @@ export const botGmailAddresses = (gmail: BotSources["gmail"]): readonly string[]
 
 export const BotProfile = Schema.Struct({
   id: BotId,
+  drive: Schema.optionalKey(BotDrive),
   slackChannelNames: Schema.optionalKey(Schema.Record(SlackChannelId, TrimmedNonEmptyString)),
   archived: Schema.optionalKey(Schema.Boolean),
   slackPaused: Schema.optionalKey(Schema.Boolean),
@@ -353,6 +374,7 @@ export const BotChange = Schema.Union([
   }),
   Schema.Struct({ type: Schema.Literal("archive"), botId: BotId, archived: Schema.Boolean }),
   Schema.Struct({ type: Schema.Literal("notes"), botId: BotId, ...BotNotes }),
+  Schema.Struct({ ...DriveChange, botId: BotId }),
   Schema.Struct({ type: Schema.Literal("pauseSlack"), botId: BotId, paused: Schema.Boolean }),
   Schema.Struct({ type: Schema.Literal("checkSlack"), botId: BotId }),
   Schema.Struct({ type: Schema.Literal("cancelSlackFollowUp"), botId: BotId, id: Digest }),
@@ -388,11 +410,20 @@ export type BotProject = typeof BotProject.Type;
 export const botIssueUrl = (issue: Pick<BotIssue, "repository" | "number">) =>
   `https://github.com/${issue.repository}/issues/${issue.number}`;
 
+export const BotDocument = Schema.Struct({
+  id: Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9_-]{10,160}$/)),
+  title: TrimmedNonEmptyString.check(Schema.isMaxLength(180)),
+});
+export type BotDocument = typeof BotDocument.Type;
+export const botDocumentUrl = (address: string, id: string) =>
+  `https://docs.google.com/document/d/${encodeURIComponent(id)}/edit?authuser=${encodeURIComponent(address)}`;
+
 const GmailEvidence = Schema.Struct({
   kind: Schema.Literal("gmail"),
   address: BotGmailAddress,
   messageId: GmailMessageId,
   subject: Schema.String.check(Schema.isMaxLength(200)),
+  documents: Schema.optionalKey(Schema.NonEmptyArray(BotDocument).check(Schema.isMaxLength(2))),
   at: IsoDateTime,
 });
 const ProjectRef = { environmentId: EnvironmentId, projectId: ProjectId };
@@ -491,6 +522,7 @@ export const BotWatchCommand = Schema.Union([
   Schema.Struct({ type: Schema.Literal("stop"), ...WatchRef }),
   Schema.Struct({ type: Schema.Literal("pause"), ...WatchRef, paused: Schema.Boolean }),
   Schema.Struct({ type: Schema.Literal("review"), ...WatchRef }),
+  Schema.Struct({ ...DriveChange, ...WatchRef }),
   Schema.Struct({ type: Schema.Literal("cancelFollowUp"), ...WatchRef, id: Digest }),
   Schema.Struct({
     type: Schema.Literal("resolve"),
@@ -520,6 +552,8 @@ export const BotWatchStatus = Schema.Struct({
   details: Schema.optionalKey(
     Schema.Struct({
       config: BotWatchConfig,
+      drive: Schema.optionalKey(BotDrive),
+      driveUnavailable: Schema.optionalKey(Schema.Array(BotGmailAddress)),
       syncedAt: Schema.optionalKey(IsoDateTime),
       threadCount: Schema.optionalKey(Schema.Int),
       checkedAt: Schema.NullOr(IsoDateTime),
@@ -564,6 +598,7 @@ export class BotError extends Schema.TaggedError<BotError>()("BotError", {
     "scope",
     "slack",
     "gmail",
+    "drive",
     "analysis",
     "watch",
   ]),
@@ -598,6 +633,8 @@ export class BotError extends Schema.TaggedError<BotError>()("BotError", {
         return "Could not read Slack. Check the selected local Codex connection and channel access.";
       case "gmail":
         return "Check the Gmail accounts connected to this Codex instance and try again.";
+      case "drive":
+        return "Check Google Drive for this Gmail address in Codex, then select it again in the bot.";
       case "watch":
         return "Check the selected sources and local Codex model. Refresh if this watch changed.";
       case "analysis":

@@ -1,5 +1,6 @@
 import {
   BotError,
+  botDocumentUrl,
   type BotGmailInput,
   botMailUrl,
   botGmailAddresses,
@@ -30,6 +31,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as BotWatches from "./BotWatches.ts";
+import * as LinkedDocs from "./LinkedDocs.ts";
 import * as SlackMonitor from "./SlackMonitor.ts";
 import * as SlackApps from "./SlackApps.ts";
 import type { Conversation } from "./SlackAppStore.ts";
@@ -56,6 +58,8 @@ export class PersonalBots extends Context.Service<
       "status" | "change"
     >;
     readonly slack: Effect.Success<ReturnType<typeof SlackMonitor.make>>["subscribe"];
+    readonly driveAccounts: Effect.Success<ReturnType<typeof BotWatches.make>>["driveAccounts"];
+    readonly readLinkedDocs: Effect.Success<ReturnType<typeof BotWatches.make>>["readLinkedDocs"];
     readonly slackChannels: SlackChecks.SlackChecks["Service"]["channels"];
     readonly gmailAccounts: (
       input: typeof BotGmailInput.Type,
@@ -246,6 +250,18 @@ const make = Effect.gen(function* () {
       let updated: BotStore.Profile;
       if (input.type === "archive") {
         updated = { ...current, archived: input.archived };
+      } else if (input.type === "drive") {
+        const pinned = typeof current.gmail === "object" ? current.gmail.instanceId : undefined;
+        if (
+          current.archived ||
+          current.slack ||
+          !current.gmail ||
+          (input.drive &&
+            !LinkedDocs.allowed(input.drive, pinned, botGmailAddresses(current.gmail)))
+        )
+          return yield* new BotError({ reason: "scope" });
+        const { drive: _previous, ...rest } = current;
+        updated = input.drive ? { ...rest, drive: input.drive } : rest;
       } else if (input.type === "notes") {
         const { purpose: _purpose, memory: _memory, ...rest } = current;
         const { type: _type, botId: _botId, ...notes } = input;
@@ -333,6 +349,7 @@ const make = Effect.gen(function* () {
         yield* slackApps.configure(updated);
         yield* watches.configure(updated);
       }
+      if (input.type === "drive") yield* watches.configure(updated);
       yield* monitor.configure(updated, input.type === "resolveSlack" ? "publish" : "start");
       return { botId: input.botId };
     }
@@ -364,6 +381,7 @@ const make = Effect.gen(function* () {
   }, write.withPermit);
 
   const change = Effect.fn("PersonalBots.change")(function* (input: typeof BotChange.Type) {
+    if (input.type === "drive" && input.drive) yield* watches.verifyDrive(input.drive);
     if (input.type === "create" && input.slack) {
       if (input.githubProject || input.gmail || input.projectId)
         return yield* new BotError({ reason: "scope" });
@@ -579,6 +597,16 @@ const make = Effect.gen(function* () {
                           subject: e.subject,
                           at: e.at,
                           url: botMailUrl(e.address, e.messageId),
+                          ...(e.documents
+                            ? {
+                                address: e.address,
+                                messageId: e.messageId,
+                                documents: e.documents.map((d) => ({
+                                  title: d.title,
+                                  url: botDocumentUrl(e.address, d.id),
+                                })),
+                              }
+                            : {}),
                         };
                       case "issue":
                         return {
@@ -732,6 +760,8 @@ const make = Effect.gen(function* () {
     open,
     checkSchedule,
     gmailAccounts,
+    driveAccounts: watches.driveAccounts,
+    readLinkedDocs: watches.readLinkedDocs,
     slackApps,
     watches,
     slack: monitor.subscribe,

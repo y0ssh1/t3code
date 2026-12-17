@@ -110,6 +110,33 @@ const decodeText = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unkno
 const gmailSearch = "gmail.search_emails";
 const gmailRead = "gmail.read_email";
 const gmailThread = "gmail.read_email_thread";
+const driveProfile = "google_drive.get_profile";
+const driveMetadata = "google_drive.get_file_metadata";
+const driveText = "google_drive.get_document_text";
+const decodeProfile = Schema.decodeUnknownEffect(Schema.Struct({ email: BotGmailAddress }));
+
+// With a single account Codex publishes a fixed link_id on each tool. Once
+// there are several, each call must select a link from that tool's own list.
+function driveTool(tools: AppTools, name: string) {
+  const tool = tools.find((t) => t.name === name);
+  if (
+    !Predicate.isObject(tool?.annotations) ||
+    tool.annotations.readOnlyHint !== true ||
+    !Predicate.isObject(tool._meta)
+  )
+    return;
+  if (!Predicate.isObject(tool.inputSchema)) return;
+  const properties = tool.inputSchema.properties;
+  if (Predicate.isObject(properties) && "link_id" in properties)
+    return { type: "multiple" as const, accounts: connections(tools, name) };
+  if (
+    tool._meta.link_accounts === undefined &&
+    typeof tool._meta.link_id === "string" &&
+    tool._meta.link_id
+  )
+    return { type: "single" as const, link: tool._meta.link_id };
+}
+
 const acquireMail = Effect.fn("CodexApps.acquireMail")(
   function* (launch: Launch) {
     const { tools, client, thread } = yield* connect(launch, "gmail");
@@ -119,15 +146,21 @@ const acquireMail = Effect.fn("CodexApps.acquireMail")(
     const threads = connections(tools, gmailThread);
     const call = Effect.fn("CodexApps.readMail")(
       function* (
-        tool: typeof gmailSearch | typeof gmailRead | typeof gmailThread,
-        link: string,
+        tool:
+          | typeof gmailSearch
+          | typeof gmailRead
+          | typeof gmailThread
+          | typeof driveProfile
+          | typeof driveMetadata
+          | typeof driveText,
+        link: string | undefined,
         args: Record<string, Schema.Json>,
       ) {
         const result = yield* client.request("mcpServer/tool/call", {
           server,
           threadId: thread.id,
           tool,
-          arguments: { ...args, link_id: link },
+          arguments: link ? { ...args, link_id: link } : args,
         });
         if (result.isError) return yield* new BotError({ reason: "gmail" });
         if (result.structuredContent != null) return result.structuredContent;
@@ -139,7 +172,60 @@ const acquireMail = Effect.fn("CodexApps.acquireMail")(
       Effect.timeout("20 seconds"),
       Effect.mapError(BotError.wrap("gmail")),
     );
-    return { profiles, search, read, threads, call };
+    const driveProfiles = driveTool(tools, driveProfile);
+    const files = driveTool(tools, driveMetadata);
+    const documents = driveTool(tools, driveText);
+    const verify = (link?: string) =>
+      call(driveProfile, link, {}).pipe(
+        Effect.flatMap(decodeProfile),
+        Effect.map(({ email }) => email.toLowerCase()),
+        Effect.mapError(BotError.wrap("drive")),
+      );
+    const single = yield* Effect.cachedWithTTL(verify(), "10 seconds");
+    const drive = Effect.fn("CodexApps.drive")(function* (key: string, gmailLink: string) {
+      if (!driveProfiles || !documents || !files) return;
+      let link: string | undefined;
+      let identity: string;
+      if (
+        driveProfiles.type === "single" &&
+        documents.type === "single" &&
+        files.type === "single"
+      ) {
+        if (
+          driveProfiles.link !== documents.link ||
+          driveProfiles.link !== files.link ||
+          (yield* single) !== key
+        )
+          return;
+        identity = driveProfiles.link;
+      } else if (
+        driveProfiles.type === "multiple" &&
+        documents.type === "multiple" &&
+        files.type === "multiple"
+      ) {
+        link = driveProfiles.accounts.get(key)?.link;
+        if (
+          !link ||
+          documents.accounts.get(key)?.link !== link ||
+          files.accounts.get(key)?.link !== link ||
+          (yield* verify(link)) !== key
+        )
+          return;
+        identity = link;
+      } else return;
+      return {
+        identity: canonicalJsonDigest({ address: key, gmailLink, driveLink: identity }),
+        message: (id: string) => call(gmailRead, gmailLink, { message_id: id, format: "full" }),
+        metadata: (id: string) =>
+          call(driveMetadata, link, {
+            fileId: id,
+            supportsAllDrives: true,
+            fields: "id,name,mimeType,modifiedTime,webViewLink",
+          }),
+        document: (id: string) => call(driveText, link, { document_id: id }),
+      };
+    });
+    return { profiles, search, read, threads, call, drive };
   },
   Effect.timeout("30 seconds"),
   Effect.mapError(BotError.wrap("gmail")),
@@ -149,7 +235,7 @@ export const makeMail = Effect.fn("CodexApps.makeMail")(function* (launch: Launc
   const ref = yield* RcRef.make({ acquire: acquireMail(launch), idleTimeToLive: "3 minutes" });
   const invalidate = RcRef.invalidate(ref);
   const watch: NonNullable<ProviderInstance["gmailWatch"]> = RcRef.get(ref).pipe(
-    Effect.map(({ profiles, search, read, threads, call }) => ({
+    Effect.map(({ profiles, search, read, threads, call, drive }) => ({
       invalidate,
       mailbox: (address) => {
         const key = address.toLowerCase();
@@ -158,6 +244,7 @@ export const makeMail = Effect.fn("CodexApps.makeMail")(function* (launch: Launc
           return undefined;
         return {
           identity: canonicalJsonDigest({ address: key, link }),
+          drive: drive(key, link).pipe(Effect.onError(() => invalidate)),
           search: (query, page) =>
             call(gmailSearch, link, {
               query,

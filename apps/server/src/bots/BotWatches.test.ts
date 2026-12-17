@@ -3,6 +3,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
   BotError,
+  type BotDrive,
   type BotComparisonConfig,
   type BotProjectExcerpts,
   type BotProject,
@@ -103,18 +104,28 @@ const feed = (text: string, environmentId = projectSource.environmentId) => {
     digest: canonicalJsonDigest(sources),
   } as const;
 };
-const fixture = Effect.fn("test.watches")(function* (comparison = false) {
+const linked: BotDrive = {
+  instanceId,
+  accounts: [{ address: first, mode: "meet", identity: canonicalJsonDigest(first) }],
+};
+const fixture = Effect.fn("test.watches")(function* (comparison = false, drive?: BotDrive) {
   yield* TestClock.setTime(now);
   const bots = yield* BotStore.BotRegistry;
   yield* bots.save({
-    profiles: [comparison ? { id: bot.id, name: bot.name, githubProject } : bot],
+    profiles: [
+      comparison ? { id: bot.id, name: bot.name, githubProject } : drive ? { ...bot, drive } : bot,
+    ],
     threads: [],
   });
   const registry = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
   const reads: string[] = [];
+  const documents: string[] = [];
   const prompts: string[] = [];
   const inputs = {
     changed: "",
+    sender: "A client",
+    replacement: false,
+    title: "Rollout checklist — Notes by Gemini",
     urgent: true,
     removed: false,
     boardReads: 0,
@@ -148,6 +159,57 @@ const fixture = Effect.fn("test.watches")(function* (comparison = false) {
       invalidate: Effect.void,
       mailbox: (address) => ({
         identity: inputs.changed === address ? "replacement" : address,
+        drive: Effect.sync(() => ({
+          identity: canonicalJsonDigest(inputs.replacement ? "new" : address),
+          message: (id: string) =>
+            Effect.succeed({
+              id,
+              label_ids: ["INBOX"],
+              payload: {
+                headers: [{ name: "From", value: inputs.sender }],
+                mime_type: "multipart/alternative",
+                parts: [
+                  {
+                    mime_type: "text/plain",
+                    filename: "attachment.txt",
+                    body: { content: "https://docs.google.com/document/d/1Attachment42/edit" },
+                  },
+                  {
+                    mime_type: "text/plain",
+                    headers: [{ name: "Content-Disposition", value: "attachment" }],
+                    body: { content: "https://docs.google.com/document/d/1Attachment43/edit" },
+                  },
+                  {
+                    mime_type: "text/html",
+                    body: {
+                      content:
+                        '<a data-href="https://docs.google.com/document/d/1UnusedLink42/edit">Preview</a><a href="https://docs.google.com.example.com/document/d/1Lookalike42/edit">Other</a><a href="https://docs.google.com/document/u/2/d/1RolloutNotes42/edit">Read notes</a>Private email body',
+                    },
+                  },
+                ],
+              },
+            }),
+          metadata: (id: string) =>
+            Effect.succeed({
+              id,
+              title: inputs.title,
+              mime_type: "application/vnd.google-apps.document",
+            }),
+          document: (id: string) =>
+            Effect.sync(() => {
+              documents.push(`${address}/${id}`);
+              return {
+                documentId: id,
+                title: inputs.title,
+                paragraphs: [
+                  { text: "Launch meeting" },
+                  { text: "Discussion ".repeat(80) },
+                  { text: "Next steps" },
+                  { text: `Confirm #42 for ${address} by Friday.` },
+                ],
+              };
+            }),
+        })),
         search: () =>
           Effect.sync(() => {
             reads.push(address);
@@ -158,7 +220,7 @@ const fixture = Effect.fn("test.watches")(function* (comparison = false) {
               labels: ["INBOX"],
               subject: comparison ? inputs.subject : inputs.urgent ? "Urgent" : "Order",
               snippet: `Question for ${address}`,
-              from_: "A client",
+              from_: inputs.sender,
             };
             return {
               emails: [
@@ -247,10 +309,61 @@ const fixture = Effect.fn("test.watches")(function* (comparison = false) {
       Stream.runHead,
       Effect.map(Option.getOrThrow),
     );
-  return { bots, watches, reads, prompts, inputs, read, make };
+  return { bots, watches, reads, prompts, inputs, read, make, documents };
 });
 
 describe("Opt-in bot watches", () => {
+  it.effect(
+    "reads only the opted-in mailbox's linked meeting notes and rechecks the grant in its thread",
+    () =>
+      Effect.gen(function* () {
+        const { bots, watches, inputs, prompts, read, documents } = yield* fixture(false, linked);
+        inputs.sender = "Gemini <gemini-notes@google.com>";
+        yield* watches.change(start);
+        const initial = yield* read("watching");
+        assert.include(prompts[0]!, `Confirm #42 for ${first}`);
+        assert.notInclude(prompts[0]!, "Private email body");
+        const source = initial.details!.alerts[0]!.evidence[0];
+        assert.equal(source.kind, "gmail");
+        if (source.kind !== "gmail") return;
+        assert.deepEqual(source.documents, [{ id: "1RolloutNotes42", title: inputs.title }]);
+        assert.notInclude(JSON.stringify(initial), "Confirm #42");
+        yield* watches.change({ type: "review", botId: bot.id, watchId: initial.watchId });
+        yield* read("watching");
+        assert.notInclude(prompts[1]!, "Confirm #42");
+        assert.deepEqual(documents, [`${first}/1RolloutNotes42`]);
+
+        const threadId = ThreadId.make("personal-bot-linked-notes");
+        const projectId = ProjectId.make("mail");
+        const binding = {
+          threadId,
+          projectId,
+          botId: bot.id,
+          mailbox: first,
+          revision: BotStore.scopeRevision(bot),
+        };
+        yield* bots.save({ profiles: [{ ...bot, drive: linked }], threads: [binding] });
+        const message = {
+          threadId,
+          projectId,
+          instanceId,
+          messageId: source.messageId,
+          address: first,
+        };
+        assert.lengthOf((yield* watches.readLinkedDocs(message)).documents, 1);
+        assert.equal(
+          (yield* watches.readLinkedDocs({ ...message, address: second }).pipe(Effect.flip)).reason,
+          "scope",
+        );
+        inputs.title = "Unrelated file";
+        assert.isEmpty((yield* watches.readLinkedDocs(message)).documents);
+        inputs.replacement = true;
+        assert.equal((yield* watches.readLinkedDocs(message).pipe(Effect.flip)).reason, "drive");
+        yield* bots.save({ profiles: [bot], threads: [binding] });
+        assert.equal((yield* watches.readLinkedDocs(message).pipe(Effect.flip)).reason, "scope");
+        assert.lengthOf(documents, 2);
+      }).pipe(Effect.provide(layer)),
+  );
   it.effect(
     "waits without a model across restarts, verifies only the original mail, then raises a finding",
     () =>
@@ -418,6 +531,54 @@ describe("Opt-in bot watches", () => {
         assert.lengthOf(prompts, 3);
         yield* watches.change({ type: "pause", ...ref, paused: true });
         assert.equal((yield* watches.change(initial).pipe(Effect.flip)).reason, "scope");
+      }).pipe(Effect.provide(layer)),
+  );
+  it.effect(
+    "limits project threads to the documents cited in their own finding until disabled",
+    () =>
+      Effect.gen(function* () {
+        const { watches, read, inputs, bots, prompts } = yield* fixture(true);
+        inputs.sender = "Gemini <gemini-notes@google.com>";
+        inputs.reply = [0, 1];
+        const config = { ...projectConfig, accounts: [first] } as const;
+        const ref = { watchId: config.approvalId, botId: bot.id };
+        yield* watches.change({ ...start, config });
+        yield* watches.change({ type: "drive", ...ref, drive: linked });
+        yield* watches.change(feed("Rollout notes"));
+        const initial = yield* read("watching");
+        const finding = initial.details!.alerts[0]!;
+        const source = finding.evidence.find((e) => e.kind === "gmail");
+        assert.equal(source?.kind, "gmail");
+        if (source?.kind !== "gmail") return;
+        assert.deepEqual(source.documents, [{ id: "1RolloutNotes42", title: inputs.title }]);
+        assert.include(prompts[0]!, '"linkedDocs"');
+        assert.notInclude(prompts[0]!, "Private email body");
+        const profile = { id: bot.id, name: bot.name, githubProject };
+        const binding = {
+          threadId: ThreadId.make("personal-bot-project-insight"),
+          projectId: projectSource.projectId,
+          botId: bot.id,
+          revision: BotStore.scopeRevision(profile),
+          insightTopic: finding.topic,
+          insightVersion: finding.version,
+          issueUrl: "https://github.com/example/release/issues/42",
+        };
+        yield* bots.save({ profiles: [profile], threads: [binding] });
+        const message = {
+          threadId: binding.threadId,
+          projectId: binding.projectId,
+          instanceId,
+          address: first,
+          messageId: source.messageId,
+        };
+        assert.lengthOf((yield* watches.readLinkedDocs(message)).documents, 1);
+        assert.equal(
+          (yield* watches.readLinkedDocs({ ...message, messageId: "11111111" }).pipe(Effect.flip))
+            .reason,
+          "scope",
+        );
+        yield* watches.change({ type: "drive", ...ref, drive: null });
+        assert.equal((yield* watches.readLinkedDocs(message).pipe(Effect.flip)).reason, "scope");
       }).pipe(Effect.provide(layer)),
   );
   it.effect("isolates project mail by account and rejects invented evidence references", () =>

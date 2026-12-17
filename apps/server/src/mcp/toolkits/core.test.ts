@@ -274,6 +274,17 @@ it.effect(
             return { botId: "orders" };
           }),
         gmailAccounts: () => Effect.die("unexpected account lookup"),
+        driveAccounts: () => Effect.die("unexpected Drive lookup"),
+        readLinkedDocs: (input) =>
+          Effect.sync(() => {
+            expect(input).toMatchObject({
+              threadId: "personal-bot-orders",
+              instanceId: "codex",
+              address: "orders@example.com",
+              messageId: "19abc456ef789",
+            });
+            return { documents: [] };
+          }),
         slackChannels: () =>
           Effect.succeed({
             channels: [
@@ -310,6 +321,7 @@ it.effect(
         ["t3_bot_archive", { botId: "orders", archived: true }],
         ["t3_bot_list", {}],
         ["t3_bot_gmail_accounts", {}],
+        ["t3_bot_read_linked_docs", { address: "orders@example.com", messageId: "19abc456ef789" }],
         ["t3_bot_slack_channels", { instanceId: "codex" }],
       ] as const) {
         expect(yield* call(name, args, clientScope("full-access")).pipe(Effect.flip)).toMatchObject(
@@ -333,6 +345,20 @@ it.effect(
         ),
       ).toMatchObject({ code: "parent_not_active" });
       expect(changed).toEqual([]);
+      const notes = { address: "orders@example.com", messageId: "19abc456ef789" };
+      const botThread = { ...scope.thread!, threadId: ThreadId.make("personal-bot-orders") };
+      for (const thread of [scope.thread, { ...botThread, subagent: true }]) {
+        expect(
+          yield* call("t3_bot_read_linked_docs", notes, { ...scope, thread }).pipe(Effect.flip),
+        ).toMatchObject({
+          _tag: "InvalidParams",
+          message: "Tool 't3_bot_read_linked_docs' not found",
+        });
+      }
+      expect(
+        (yield* call("t3_bot_read_linked_docs", notes, { ...scope, thread: botThread }))
+          .structuredContent,
+      ).toEqual({ documents: [] });
       expect((yield* call("t3_bot_create", create)).structuredContent).toEqual({ botId: "orders" });
       expect(changed).toEqual([{ type: "create", ...create }]);
       expect(

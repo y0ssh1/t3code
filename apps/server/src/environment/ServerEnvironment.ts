@@ -298,6 +298,7 @@ export const make = Effect.gen(function* () {
       personalBots: true,
       botGmailAccounts: true,
       botSlackApps: true,
+      botDrive: true,
       botSlackChannels: true,
       botWatches: true,
       slackWatch: true,
