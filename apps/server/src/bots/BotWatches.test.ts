@@ -11,6 +11,7 @@ import {
   ProjectId,
   ThreadId,
   canonicalJsonDigest,
+  projectBoardId,
   type BotWatchConfig,
   type BotWatchStatus,
   ProviderInstanceId,
@@ -279,10 +280,15 @@ const fixture = Effect.fn("test.watches")(function* (comparison = false, drive?:
     },
   };
   // Keep the static profile read on the test clock. Watch checkpoints still use real disk.
-  const profiles = yield* bots.read();
+  let profiles = yield* bots.read();
+  const reload = Effect.gen(function* () {
+    profiles = yield* bots.read();
+  });
   const make = BotWatches.make().pipe(
     Effect.provideService(BotStore.BotRegistry, { ...bots, read: () => Effect.succeed(profiles) }),
     Effect.provideService(GitHubProjects.GitHubProjects, {
+      observe: () => Stream.empty,
+      setStatus: () => Effect.die("a watch cannot edit GitHub"),
       read: (url) =>
         Effect.sync(() => {
           assert.isTrue(comparison);
@@ -309,10 +315,109 @@ const fixture = Effect.fn("test.watches")(function* (comparison = false, drive?:
       Stream.runHead,
       Effect.map(Option.getOrThrow),
     );
-  return { bots, watches, reads, prompts, inputs, read, make, documents };
+  return { bots, watches, reads, prompts, inputs, read, make, documents, reload };
 });
 
 describe("Opt-in bot watches", () => {
+  it.effect("shares a board across bots without changing an inbox or another project's watch", () =>
+    Effect.gen(function* () {
+      const { watches, bots, read, reload, prompts } = yield* fixture(true);
+      const team: BotStore.Profile = {
+        id: "team",
+        name: "Team",
+        slack: { target: "C00000001", modelSelection: config.modelSelection, locale: "en" },
+        slackState: {
+          identity: "slack-team",
+          since: now,
+          through: now,
+          seen: [],
+          alerts: [
+            {
+              topic: "C00000001:1797300000.000000",
+              timestamp: "1797300000.000000",
+              source: "Team",
+              url: "https://example.slack.com/archives/C00000001/p1797300000000000",
+              title: "Rollout checklist",
+              action: "Confirm #42 for the Slack team",
+              done: false,
+            },
+            {
+              topic: "C00000001:1797300001.000000",
+              timestamp: "1797300001.000000",
+              source: "Team",
+              url: "https://example.slack.com/archives/C00000001/p1797300001000000",
+              title: "Rollout checklist",
+              action: "Handled Slack request #42",
+              done: true,
+            },
+          ],
+        },
+      };
+      const profiles = [bot, team];
+      const boardId = projectBoardId(githubProject);
+      const board = { id: boardId, name: "Release", githubProject, botIds: [bot.id, team.id] };
+      const otherUrl = "https://github.com/orgs/example/projects/7";
+      const other = {
+        ...board,
+        id: projectBoardId(otherUrl),
+        githubProject: otherUrl,
+        botIds: [bot.id],
+      };
+      const members = Effect.fn("test.members")(function* (botIds: string[]) {
+        yield* bots.save({ profiles, threads: [], boards: [{ ...board, botIds }, other] });
+        yield* reload;
+        yield* watches.configure(bot, boardId);
+      });
+      yield* members(board.botIds);
+      yield* watches.change({ ...start, config: { ...config, limit: 0 } });
+      const inbox = yield* read("watching");
+      const project = { ...projectConfig, boardId };
+      yield* watches.change({ ...start, config: project });
+      yield* watches.change({
+        ...start,
+        config: { ...project, approvalId: "elsewhere", boardId: other.id, githubProject: otherUrl },
+      });
+      const slack = { ...project, projects: [], approvalId: "slack", includeSlack: true };
+      assert.equal(
+        (yield* watches.change({ type: "start", botId: bot.id, config: slack }).pipe(Effect.flip))
+          .reason,
+        "scope",
+      );
+      yield* watches.change({ type: "start", botId: team.id, config: slack });
+      const snapshot = () =>
+        watches.subscribe({ boardId }).pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+      const watch: BotWatchStatus | undefined = yield* watches
+        .subscribe({ boardId, botId: team.id })
+        .pipe(
+          Stream.map((rows) => rows[0]),
+          Stream.filter((w) => w?.status === "watching"),
+          Stream.runHead,
+          Effect.map(Option.getOrThrow),
+        );
+      assert.deepEqual(
+        watch?.details?.alerts[0]?.evidence.map((e) => e.kind),
+        ["issue", "slack"],
+      );
+      assert.include(prompts[0]!, "Confirm #42 for the Slack team");
+      assert.notInclude(prompts[0]!, "Handled Slack request");
+      const all = () => watches.subscribe({}).pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+      assert.lengthOf(yield* all(), 4);
+      assert.lengthOf(yield* snapshot(), 2);
+      assert.equal((yield* read("watching")).watchId, inbox.watchId);
+      yield* members([team.id]);
+      assert.deepEqual(
+        (yield* snapshot()).map((w) => w.botId),
+        [team.id],
+      );
+      assert.equal((yield* watches.change(feed("private")).pipe(Effect.flip)).reason, "scope");
+      assert.lengthOf(yield* all(), 3);
+      yield* members(board.botIds);
+      assert.equal((yield* snapshot()).find((w) => w.botId === bot.id)?.status, "paused");
+      assert.equal((yield* all()).find((w) => w.boardId === other.id)?.status, "sources");
+      assert.equal((yield* read("watching")).watchId, inbox.watchId);
+      assert.lengthOf(prompts, 1);
+    }).pipe(Effect.provide(layer)),
+  );
   it.effect(
     "reads only the opted-in mailbox's linked meeting notes and rechecks the grant in its thread",
     () =>

@@ -175,6 +175,49 @@ describe("RPC scope middleware", () => {
   );
 });
 
+it.effect(
+  "requires both thread operation and source control write access to move a GitHub card",
+  () =>
+    Effect.gen(function* () {
+      const tag = WS_METHODS.boardsSetStatus;
+      const group = WsRpcGroup.omit(
+        ...[...WsRpcGroup.requests.keys()].filter(
+          (key): key is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof tag> => key !== tag,
+        ),
+      );
+      const input = {
+        boardId: "0123456789abcdef",
+        itemId: "issue",
+        previous: null,
+        status: "Review",
+      };
+      const updated: string[] = [];
+      const handler = group.toLayerHandler(tag, ({ itemId }) =>
+        Effect.sync(() => {
+          updated.push(itemId);
+        }),
+      );
+      const client = (scopes: Parameters<typeof RpcAuthorization.layer>[0]) =>
+        RpcTest.makeClient(group).pipe(
+          Effect.provide(Layer.merge(handler, RpcAuthorization.layer(scopes))),
+        );
+      for (const [available, missing] of [
+        [AuthOrchestrationOperateScope, AuthSourceControlWriteScope],
+        [AuthSourceControlWriteScope, AuthOrchestrationOperateScope],
+      ] as const) {
+        const limited = yield* client([available]);
+        expect(yield* limited[tag](input).pipe(Effect.flip)).toMatchObject({
+          _tag: "EnvironmentAuthorizationError",
+          requiredPermission: missing,
+        });
+      }
+      expect(updated).toEqual([]);
+      const writer = yield* client([AuthOrchestrationOperateScope, AuthSourceControlWriteScope]);
+      yield* writer[tag](input);
+      expect(updated).toEqual(["issue"]);
+    }).pipe(Effect.scoped),
+);
+
 it.effect("allows issue reads but requires a source-control grant before commenting", () =>
   Effect.gen(function* () {
     const tested = [WS_METHODS.issuesList, WS_METHODS.issuesComment] as const;

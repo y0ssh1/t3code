@@ -455,6 +455,19 @@ export function IssuesScreen(
                   : FILTER_ROW_STYLE
               }
             >
+              {environments.some(
+                (env) =>
+                  env.connectionState === "connected" &&
+                  configs.get(env.environmentId)?.environment.capabilities.projectBoards,
+              ) && (
+                <Chip
+                  glass
+                  colorScheme={themeAppearance}
+                  label={gt`Boards`}
+                  trailingIcon="chevron.right"
+                  onPress={() => navigation.navigate("Boards")}
+                />
+              )}
               <SavedViewsMenu<IssueSavedViewScope>
                 read={(preferences) => preferences.issueSavedViews}
                 write={(issueSavedViews) => ({ issueSavedViews })}

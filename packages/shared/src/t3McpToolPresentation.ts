@@ -450,6 +450,9 @@ const T3_MCP_TOOL_DEFINITIONS = {
     "environment-update",
   ),
   t3_theme_read: tool(["Read", "Reading", "Read", "themes"], "theme-read"),
+  t3_board_list: tool(["List", "Listing", "Listed", "boards"], "bot-read"),
+  t3_board_read: tool(["Read", "Reading", "Read", "a project board"], "bot-read"),
+  t3_board_change: tool(["Update", "Updating", "Updated", "a project board"], "bot-change"),
   t3_bot_list: tool(["List", "Listing", "Listed", "personal bots"], "bot-read"),
   t3_bot_gmail_accounts: tool(
     ["Check", "Checking", "Checked", "connected Gmail accounts"],

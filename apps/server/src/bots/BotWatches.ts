@@ -18,6 +18,8 @@ import {
 } from "@t3tools/contracts";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as Cause from "effect/Cause";
+import * as Context from "effect/Context";
+import * as Layer from "effect/Layer";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -54,10 +56,18 @@ export const make = Effect.fn("BotWatches.make")(function* () {
   const workers = yield* FiberMap.make<string>();
   const slots = yield* Semaphore.make(2);
   const state = yield* SubscriptionRef.make<readonly BotWatchStatus[]>([]);
-  const subscribe = ({ botId }: typeof BotWatchInput.Type) =>
+  const subscribe = ({ botId, boardId }: typeof BotWatchInput.Type) =>
     SubscriptionRef.changes(state).pipe(
       Stream.map((all) =>
-        botId ? all.filter((w) => w.botId === botId) : all.map(({ details: _details, ...s }) => s),
+        boardId
+          ? all.filter((w) => w.boardId === boardId && (!botId || w.botId === botId))
+          : botId
+            ? all.filter(
+                (w) =>
+                  w.botId === botId &&
+                  (w.details?.config.kind !== "project" || !w.details.config.boardId),
+              )
+            : all.map(({ details: _details, ...s }) => s),
       ),
       Stream.changesWith((left, right) => Equal.equals(left, right)),
     );
@@ -73,21 +83,26 @@ export const make = Effect.fn("BotWatches.make")(function* () {
   const publish = Effect.fn("BotWatches.publish")(function* (w: Watch, status?: Status) {
     const now = yield* nowMillis;
     const usage = WatchState.budget(w, now);
-    const feed = feeds.get(w.botId);
+    const feed = feeds.get(w.watchId);
     const pending = w.alerts.filter((a) => !a.done);
     yield* SubscriptionRef.update(state, (all) => {
-      const idx = all.findIndex((s) => s.botId === w.botId);
+      const idx = all.findIndex((s) => s.watchId === w.watchId);
       const item: BotWatchStatus = {
         botId: w.botId,
         watchId: w.watchId,
         status: w.paused ? "paused" : (status ?? all[idx]?.status ?? "watching"),
         pending: pending.length,
-        ...(w.config.kind === "project" ? { feed: { digest: feed?.digest ?? null } } : {}),
+        ...(w.config.kind === "project"
+          ? {
+              boardId: WatchState.watchBoard(w.config)!,
+              ...(w.config.projects.length ? { feed: { digest: feed?.digest ?? null } } : {}),
+            }
+          : {}),
         latest: pending[0]?.at ?? null,
         details: {
           config: w.config,
           ...(w.drive ? { drive: w.drive } : {}),
-          driveUnavailable: [...(driveErrors.get(w.botId) ?? [])],
+          driveUnavailable: [...(driveErrors.get(w.watchId) ?? [])],
           ...(feed
             ? {
                 syncedAt: DateTime.formatIso(DateTime.makeUnsafe(feed.received)),
@@ -106,34 +121,34 @@ export const make = Effect.fn("BotWatches.make")(function* () {
           full: w.mail.some((box) => box.queue.length >= 96),
           automatic: usage.automatic,
           tokens: usage.tokens,
-          unavailable: lastErrors.get(w.botId) ?? [],
+          unavailable: lastErrors.get(w.watchId) ?? [],
         },
       };
       return idx === -1 ? [...all, item] : all.with(idx, item);
     });
   });
   const persist = Effect.fn("BotWatches.persist")(function* (
-    botId: string,
+    watchId: string,
     watch: Watch | undefined,
     checkpoint = true,
   ) {
     if (unavailable) return yield* stale();
     if (checkpoint) {
-      const next = [...watches.values()].filter((w) => w.botId !== botId);
+      const next = [...watches.values()].filter((w) => w.watchId !== watchId);
       if (watch) next.push(watch);
       yield* disk.save(next);
-      if (watch) savedAt.set(botId, watch.checked);
+      if (watch) savedAt.set(watchId, watch.checked);
     }
-    if (watch) watches.set(botId, watch);
+    if (watch) watches.set(watchId, watch);
     else {
-      watches.delete(botId);
-      previews.delete(botId);
-      feeds.delete(botId);
-      compared.delete(botId);
-      lastErrors.delete(botId);
-      driveErrors.delete(botId);
-      documents.delete(botId);
-      savedAt.delete(botId);
+      watches.delete(watchId);
+      previews.delete(watchId);
+      feeds.delete(watchId);
+      compared.delete(watchId);
+      lastErrors.delete(watchId);
+      driveErrors.delete(watchId);
+      documents.delete(watchId);
+      savedAt.delete(watchId);
     }
   }, Effect.uninterruptible);
 
@@ -161,9 +176,24 @@ export const make = Effect.fn("BotWatches.make")(function* () {
       .pipe(Effect.catchCauseIf(Cause.hasInterruptsOnly, () => Effect.fail(stale())));
   });
 
-  const profileFor = Effect.fn("BotWatches.profileFor")(function* (botId: string) {
-    const profile = (yield* store.read()).profiles.find((b) => b.id === botId);
+  const profileFor = Effect.fn("BotWatches.profileFor")(function* (
+    botId: string,
+    config?: BotWatchConfig,
+  ) {
+    const data = yield* store.read();
+    const profile = data.profiles.find((b) => b.id === botId);
     if (!profile || profile.archived) return yield* new BotError({ reason: "missing" });
+    if (config?.kind === "project") {
+      const board = BotStore.boardFor(data.boards, botId, WatchState.watchBoard(config)!);
+      if (
+        !board ||
+        board.githubProject.toLowerCase() !== config.githubProject.toLowerCase() ||
+        (config.boardId
+          ? config.boardId !== board.id
+          : config.githubProject !== profile.githubProject)
+      )
+        return yield* invalid();
+    }
     return profile;
   });
 
@@ -221,7 +251,14 @@ export const make = Effect.fn("BotWatches.make")(function* () {
     let only: readonly BotDocument[] | undefined;
     if (thread.issueUrl && thread.insightTopic) {
       // An issue finding can revisit only its own cited messages and documents.
-      const watch = watches.get(profile.id);
+      const watch = [...watches.values()].find(
+        (w) =>
+          w.botId === profile.id &&
+          w.config.kind === "project" &&
+          (thread.boardId
+            ? thread.boardId === WatchState.watchBoard(w.config)
+            : !w.config.boardId && w.config.githubProject === profile.githubProject),
+      );
       const finding = watch?.alerts.find(
         (a) => a.topic === thread.insightTopic && a.version === thread.insightVersion,
       );
@@ -266,10 +303,10 @@ export const make = Effect.fn("BotWatches.make")(function* () {
     };
   });
   const active = Effect.fn("BotWatches.active")(function* (watch: Watch) {
-    const current = watches.get(watch.botId);
+    const current = watches.get(watch.watchId);
     if (current?.watchId !== watch.watchId || current.paused || current.since !== watch.since)
       return yield* stale();
-    const profile = yield* profileFor(watch.botId);
+    const profile = yield* profileFor(watch.botId, watch.config);
     if (
       BotStore.scopeRevision(profile) !== watch.scope ||
       watch.mail.length !== watch.config.accounts.length ||
@@ -283,11 +320,12 @@ export const make = Effect.fn("BotWatches.make")(function* () {
   const scan = Effect.fn("BotWatches.scan")(function* (watch: Watch, manual: boolean) {
     const { profile } = yield* active(watch);
     const now = yield* nowMillis;
-    const feed = feeds.get(watch.botId);
+    const local = watch.config.kind === "project" && !watch.config.projects.length;
+    const feed = local ? { sources: [], digest: "", received: now } : feeds.get(watch.watchId);
     if (watch.config.kind === "project") {
       if (!feed || now - feed.received > 8 * 60_000) {
-        feeds.delete(watch.botId);
-        compared.delete(watch.botId);
+        feeds.delete(watch.watchId);
+        compared.delete(watch.watchId);
         yield* publish(watch, "sources");
         return 60;
       }
@@ -297,7 +335,7 @@ export const make = Effect.fn("BotWatches.make")(function* () {
         now - usage.last >= 300_000 &&
         watch.compared?.some((row) => row.recheck && row.recheck.at <= now);
       const interval =
-        due || compared.get(watch.botId) !== feed.digest
+        due || compared.get(watch.watchId) !== feed.digest
           ? 60_000
           : watch.pendingComparisons
             ? 300_000
@@ -311,8 +349,8 @@ export const make = Effect.fn("BotWatches.make")(function* () {
     return yield* withProvider(watch.config, (gmail, reviewer) =>
       Effect.gen(function* () {
         const blocked: string[] = [];
-        const unavailableDocs = driveErrors.get(watch.botId) ?? new Set<string>();
-        driveErrors.set(watch.botId, unavailableDocs);
+        const unavailableDocs = driveErrors.get(watch.watchId) ?? new Set<string>();
+        driveErrors.set(watch.watchId, unavailableDocs);
         const save = Effect.fn("BotWatches.checkpoint")(function* (
           next: Watch,
           reserve: boolean,
@@ -321,7 +359,11 @@ export const make = Effect.fn("BotWatches.make")(function* () {
         ) {
           const latest = yield* active(watch);
           if (
-            (feed && feeds.get(watch.botId)?.digest !== feed.digest) ||
+            (!local && feed && feeds.get(watch.watchId)?.digest !== feed.digest) ||
+            (watch.config.kind === "project" &&
+              watch.config.includeSlack &&
+              (profile.slackPaused !== latest.profile.slackPaused ||
+                !Equal.equals(profile.slackState?.alerts, latest.profile.slackState?.alerts))) ||
             profile.purpose !== latest.profile.purpose ||
             profile.memory !== latest.profile.memory ||
             !Equal.equals(profile.drive, latest.profile.drive) ||
@@ -353,14 +395,14 @@ export const make = Effect.fn("BotWatches.make")(function* () {
                 !Equal.equals(m.seen, latest.current.mail[i]?.seen),
             );
           yield* persist(
-            watch.botId,
+            watch.watchId,
             value,
-            !!changed || now - (savedAt.get(watch.botId) ?? 0) > 600_000,
+            !!changed || now - (savedAt.get(watch.watchId) ?? 0) > 600_000,
           );
           const blockedAccounts = value.mail
             .filter((box) => blocked.includes(box.address) || box.queue.some((m) => m.retryAt))
             .map((m) => m.address);
-          lastErrors.set(watch.botId, blockedAccounts);
+          lastErrors.set(watch.watchId, blockedAccounts);
           yield* publish(
             value,
             reserve ? "checking" : blockedAccounts.length ? "gmail" : "watching",
@@ -368,11 +410,11 @@ export const make = Effect.fn("BotWatches.make")(function* () {
         }, store.write.withPermit);
         if (watch.config.kind === "project") {
           if (!feed) return yield* stale();
-          const cache: LinkedDocs.Cache = documents.get(watch.botId) ?? new Map();
+          const cache: LinkedDocs.Cache = documents.get(watch.watchId) ?? new Map();
           for (const [key, item] of cache) {
             if (manual || now - item.at >= 15 * 60_000) cache.delete(key);
           }
-          documents.set(watch.botId, cache);
+          documents.set(watch.watchId, cache);
           yield* ProjectChecks.scan({
             watch,
             config: watch.config,
@@ -387,11 +429,11 @@ export const make = Effect.fn("BotWatches.make")(function* () {
             reviewer,
             save,
           });
-          compared.set(watch.botId, feed.digest);
+          compared.set(watch.watchId, feed.digest);
           return 60;
         }
-        const preview: MailChecks.Previews = previews.get(watch.botId) ?? new Map();
-        previews.set(watch.botId, preview);
+        const preview: MailChecks.Previews = previews.get(watch.watchId) ?? new Map();
+        previews.set(watch.watchId, preview);
         const { mail, unavailable: missing } = yield* MailChecks.collect(
           gmail,
           watch,
@@ -477,28 +519,36 @@ export const make = Effect.fn("BotWatches.make")(function* () {
     }
   });
 
-  const configure = Effect.fn("BotWatches.configure")(function* (
+  const configureWatch = Effect.fn("BotWatches.configureWatch")(function* (
     profile: BotStore.Profile,
+    id: string,
     manual = false,
   ) {
-    const id = profile.id;
     const watch = watches.get(id);
     if (!watch) return;
     documents.delete(id);
     driveErrors.delete(id);
-    if (profile.archived || watch.paused || watch.scope !== BotStore.scopeRevision(profile)) {
+    const boardId = WatchState.watchBoard(watch.config);
+    const detached =
+      boardId && !BotStore.boardFor((yield* store.read()).boards, profile.id, boardId);
+    if (
+      profile.archived ||
+      detached ||
+      watch.paused ||
+      watch.scope !== BotStore.scopeRevision(profile)
+    ) {
       yield* FiberMap.remove(workers, id);
       previews.delete(id);
       feeds.delete(id);
       compared.delete(id);
-      if (profile.archived) {
+      if (profile.archived || detached) {
         if (!watch.paused)
           yield* persist(id, { ...WatchState.cancelFollowUp(watch), paused: true });
-        yield* SubscriptionRef.update(state, (all) => all.filter((s) => s.botId !== id));
+        yield* SubscriptionRef.update(state, (all) => all.filter((s) => s.watchId !== id));
       } else yield* publish(watch, "scope");
       return;
     }
-    if (watch.config.kind === "project" && !feeds.has(id)) {
+    if (watch.config.kind === "project" && watch.config.projects.length && !feeds.has(id)) {
       yield* publish(watch, "sources");
       return;
     }
@@ -506,8 +556,21 @@ export const make = Effect.fn("BotWatches.make")(function* () {
     yield* FiberMap.run(workers, id, run(id, manual));
   });
 
+  const configure = Effect.fn("BotWatches.configure")(function* (
+    profile: BotStore.Profile,
+    boardId?: string,
+  ) {
+    for (const watch of watches.values()) {
+      if (
+        watch.botId !== profile.id ||
+        (boardId && WatchState.watchBoard(watch.config) !== boardId)
+      )
+        continue;
+      yield* configureWatch(profile, watch.watchId);
+    }
+  });
   const start = Effect.gen(function* () {
-    for (const watch of yield* disk.read()) watches.set(watch.botId, watch);
+    for (const watch of yield* disk.read()) watches.set(watch.watchId, watch);
     if (watches.size) {
       for (const profile of (yield* store.read()).profiles) yield* configure(profile);
     }
@@ -522,10 +585,16 @@ export const make = Effect.fn("BotWatches.make")(function* () {
     const { botId } = input;
     if (input.type === "drive" && input.drive) yield* verifyDrive(input.drive);
     if (input.type === "start") {
-      const profile = yield* profileFor(botId);
       const { config } = input;
-      if (!MailChecks.allowedAccounts(profile, config) || watches.has(botId))
-        return yield* invalid();
+      const profile = yield* profileFor(botId, config);
+      const watchId = config.kind === "project" ? config.approvalId : yield* uuid;
+      const duplicate = () =>
+        watches.has(watchId) ||
+        [...watches.values()].some(
+          (w) =>
+            w.botId === botId && WatchState.watchBoard(w.config) === WatchState.watchBoard(config),
+        );
+      if (!MailChecks.allowedAccounts(profile, config) || duplicate()) return yield* invalid();
       const now = yield* nowMillis;
       const boxes = yield* withProvider(config, (gmail) =>
         Effect.gen(function* () {
@@ -541,13 +610,12 @@ export const make = Effect.fn("BotWatches.make")(function* () {
       );
       return yield* store.write.withPermit(
         Effect.gen(function* () {
-          const current = yield* profileFor(botId);
+          const current = yield* profileFor(botId, config);
           const scope = BotStore.scopeRevision(current);
-          if (watches.has(botId) || scope !== BotStore.scopeRevision(profile))
-            return yield* stale();
-          yield* persist(botId, {
+          if (duplicate() || scope !== BotStore.scopeRevision(profile)) return yield* stale();
+          yield* persist(watchId, {
             botId,
-            watchId: config.kind === "project" ? config.approvalId : yield* uuid,
+            watchId,
             scope,
             config,
             mail: boxes,
@@ -557,15 +625,16 @@ export const make = Effect.fn("BotWatches.make")(function* () {
             reviews: [],
             paused: false,
           });
-          yield* configure(current);
+          yield* configureWatch(current, watchId);
         }),
       );
     }
     yield* store.write.withPermit(
       Effect.gen(function* () {
-        const profile = yield* profileFor(botId);
-        const watch = watches.get(botId);
-        if (watch?.watchId !== input.watchId) return yield* stale();
+        const { watchId } = input;
+        const watch = watches.get(watchId);
+        if (watch?.botId !== botId) return yield* stale();
+        const profile = yield* profileFor(botId, watch.config);
         if (input.type === "drive") {
           if (
             profile.gmail ||
@@ -578,34 +647,35 @@ export const make = Effect.fn("BotWatches.make")(function* () {
               ))
           )
             return yield* invalid();
-          yield* FiberMap.remove(workers, botId);
+          yield* FiberMap.remove(workers, watchId);
           const { drive: _drive, ...current } = watch;
           const updated = input.drive ? { ...current, drive: input.drive } : current;
-          yield* persist(botId, updated);
-          driveErrors.delete(botId);
-          compared.delete(botId);
-          yield* configure(profile);
+          yield* persist(watchId, updated);
+          driveErrors.delete(watchId);
+          compared.delete(watchId);
+          yield* configureWatch(profile, watchId);
           return;
         }
         if (input.type === "threads") {
           if (
             watch.config.kind !== "project" ||
+            !watch.config.projects.length ||
             watch.paused ||
             BotStore.scopeRevision(profile) !== watch.scope
           )
             return yield* invalid();
-          const before = feeds.get(botId);
+          const before = feeds.get(watchId);
           const feed = ProjectChecks.receive(watch.config, input, yield* nowMillis, before);
           if (!feed) return yield* invalid();
-          feeds.set(botId, feed);
-          if (!before) yield* configure(profile);
+          feeds.set(watchId, feed);
+          if (!before) yield* configureWatch(profile, watchId);
           else yield* publish(watch);
           return;
         }
         if (input.type === "stop") {
-          yield* persist(botId, undefined);
-          yield* FiberMap.remove(workers, botId);
-          yield* SubscriptionRef.update(state, (all) => all.filter((s) => s.botId !== botId));
+          yield* persist(watchId, undefined);
+          yield* FiberMap.remove(workers, watchId);
+          yield* SubscriptionRef.update(state, (all) => all.filter((s) => s.watchId !== watchId));
           return;
         }
         if (input.type === "pause") {
@@ -618,28 +688,28 @@ export const make = Effect.fn("BotWatches.make")(function* () {
             seen: [],
             queue: [],
           }));
-          yield* persist(botId, {
+          yield* persist(watchId, {
             ...WatchState.cancelFollowUp(watch),
             paused: input.paused,
             since: now,
             mail,
           });
-          yield* configure(profile);
+          yield* configureWatch(profile, watchId);
           return;
         }
         if (input.type === "cancelFollowUp") {
           if (!WatchState.followUps(watch).some((check) => check.id === input.id))
             return yield* stale();
           // A result already in flight must not recreate a cancelled follow-up.
-          yield* FiberMap.remove(workers, botId);
-          yield* persist(botId, WatchState.cancelFollowUp(watch, input.id));
-          yield* configure(profile);
+          yield* FiberMap.remove(workers, watchId);
+          yield* persist(watchId, WatchState.cancelFollowUp(watch, input.id));
+          yield* configureWatch(profile, watchId);
           return;
         }
         if (input.type === "review") {
-          const status = (yield* SubscriptionRef.get(state)).find((s) => s.botId === botId);
+          const status = (yield* SubscriptionRef.get(state)).find((s) => s.watchId === watchId);
           if (watch.paused || status?.status === "checking") return yield* stale();
-          yield* configure(profile, true);
+          yield* configureWatch(profile, watchId, true);
           return;
         }
         const alert = watch.alerts.find(
@@ -650,7 +720,7 @@ export const make = Effect.fn("BotWatches.make")(function* () {
           ...watch,
           alerts: watch.alerts.map((a) => (a === alert ? { ...a, done: input.done } : a)),
         };
-        yield* persist(botId, updated);
+        yield* persist(watchId, updated);
         yield* publish(updated);
       }),
     );
@@ -661,16 +731,16 @@ export const make = Effect.fn("BotWatches.make")(function* () {
     ref: NonNullable<typeof BotOpenInput.Type.insight>,
     instanceId: BotWatchConfig["modelSelection"]["instanceId"],
   ) {
-    const watch = watches.get(profile.id);
+    const watch = watches.get(ref.watchId);
     if (
-      watch?.watchId !== ref.watchId ||
+      watch?.botId !== profile.id ||
       watch.scope !== BotStore.scopeRevision(profile) ||
       watch.config.modelSelection.instanceId !== instanceId
     )
       return yield* stale();
     const alert = watch.alerts.find((a) => a.topic === ref.topic && a.version === ref.version);
     if (!alert) return yield* stale();
-    return alert;
+    return { alert, boardId: WatchState.watchBoard(watch.config) };
   });
   return {
     start,
@@ -683,3 +753,9 @@ export const make = Effect.fn("BotWatches.make")(function* () {
     readLinkedDocs,
   };
 });
+
+export class BotWatches extends Context.Service<
+  BotWatches,
+  Effect.Success<ReturnType<typeof make>>
+>()("t3/bots/BotWatches") {}
+export const layer = Layer.effect(BotWatches, make());

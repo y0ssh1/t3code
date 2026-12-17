@@ -7,7 +7,7 @@ Open **Bots** from the sidebar or use **Open bots** in the command palette. Sele
 - For email, choose **Gmail accounts** and select the mailboxes you want to review together. If you use multiple local Codex connections, choose one first. The picker reads connected account names and addresses without opening mail or starting a model turn. You can also choose **Enter manually** and paste comma-separated addresses.
 - **Check mail once** asks for new information and suggested follow-ups grouped by mailbox. Keep unrelated work in separate bots.
 - Under **Bot context**, save only the terms, preferences and criteria that apply to every request for this bot. T3 includes the current notes with each turn. It does not copy mail or replies into these notes. Keep secrets out of them.
-- Choose a separate folder or reuse a project's workspace. The folder, accounts and GitHub Project stay fixed. To use another source, create a new bot.
+- Choose a separate folder or reuse a project's workspace. The folder and Gmail accounts stay fixed. You can join or leave [boards](#work-from-a-github-project) at any time.
 
 The selected addresses guide the model. It retains access to its connected tools, other accounts and any shared provider memory. A shared workspace also shares files. Check the sources shown above the composer before acting. Use separate provider credentials if access must be enforced.
 
@@ -28,7 +28,7 @@ The server keeps pending message IDs and recent findings, including subjects and
 
 Connect Google Drive in the same Codex account you use for Gmail. For each additional mailbox, open **Google Drive → Connect another account** in Codex and sign in with the matching Google address. You can reuse these connections across bots. Personal does not need a separate Google OAuth app.
 
-On desktop or web, choose **Bots → your bot → Google Drive**. For a project bot without its own inboxes, start a project watch with the mailboxes you want first. Its Drive settings belong to that watch. Choose **Refresh accounts** if you just added a connection.
+On desktop or web, choose **Bots → your bot → Google Drive**. For a board, go to **Boards → Bots**, select a bot and start a project watch with the mailboxes you want first. Its Drive settings belong to that watch. Choose **Refresh accounts** if you just added a connection.
 
 Each inbox starts with Drive off. Pick **Gemini notes only** for Google meeting notifications or **All linked Docs** to include other Google Docs linked in messages. Choose **Save**. If a connection changes, select it again. The bot skips unavailable documents and never tries another account. These settings only control Personal’s linked document reader. Your existing Codex permissions stay the same.
 
@@ -42,7 +42,7 @@ On desktop or web, choose an automatic review limit for a Gmail, Slack or projec
 
 **Planned follow-ups** shows the local time, reason and source. **Cancel follow-up** removes that check and leaves the watch running. Only findings under **Needs attention** count toward the badge. The watch never starts a T3 thread or posts a reply. Choose **Investigate in a thread** to take it further.
 
-Before a follow-up, the server checks the source again. For Gmail this requires access to the latest message in the original thread. The connector may return its body, but only headers and a short preview go to the model. A newer message supersedes the old check. For Slack, an answer from you can clear the check without a model call. Project checks still require a connected client with fresh T3 excerpts.
+Before a follow-up, the server checks the source again. For Gmail this requires access to the latest message in the original thread. The connector may return its body, but only headers and a short preview go to the model. A newer message supersedes the old check. For Slack, an answer from you can clear the check without a model call. If you included T3 conversations, the watch needs a connected client with fresh excerpts.
 
 The server saves up to 24 plans per watch across restarts. A first check can be 15 minutes to 14 days away. The same evidence can lead to one further wait of at least an hour. Automatic reviews share the watch’s hourly and daily limits, so checks may run later if the server sleeps or the limit is reached. **Manual only** disables planning. Pausing, archiving or stopping clears planned checks.
 
@@ -131,25 +131,31 @@ While the server is awake, the bot usually checks Slack about once a minute. It 
 
 **Investigate in a thread** starts an ordinary T3 conversation with the Slack link. A new suggestion for the same Slack thread updates the existing entry and can be investigated in the same T3 conversation. **Mark handled** stops following an unmentioned exchange. You can reopen an entry. These actions do not post to Slack or mark messages read there.
 
-## Review a GitHub Project
+## Work from a GitHub Project
 
-Paste a GitHub organization or user project URL. The server needs a signed-in GitHub CLI with access to the project and its repositories. For a classic token, check the `read:project` scope.
+Choose **Boards** in the sidebar or **Open boards** in the command palette. Select the server you want to use. Choose **Add board** and paste a GitHub organization or user project URL. Links to different views of the same project open the same board. The server needs a signed-in GitHub CLI with access to the project and its repositories.
 
-Sort by **Review date** or **Recently updated**. The view uses the project's `Start`, `Target`, `Status` and `担当候補` fields when available. Target is a review date. A candidate can differ from the issue's assigned owner. The list includes drafts and reads up to 500 project entries per refresh.
+You can use a board on your own. Projects previously connected to bots appear here too, even if the bot was archived. **Board settings** lets you rename or archive the board in Personal. Restore it from **Archived boards**. These changes leave the project on GitHub as it was.
 
-Choose **Review issue** to open a linked thread with the issue URL and dates. The agent is asked to investigate the issue and comments and propose actions. **Open thread** returns to the existing conversation. Drafts and closed issues do not start reviews. The integration reads GitHub and leaves posting and closing to you.
+- Search by title, repository or issue number. Switch between columns and a list. The board shows up to 500 project entries per refresh, including drafts. It uses the project's **Status**, **Start**, **Target** and **担当候補** fields when available. Target is a review date. A candidate can differ from the issue's assigned owner.
+- Open an issue and choose **My thread → New thread** to start working on it. The issue link is in your draft. Send the message when you’re ready. To ask a participating bot to investigate an open issue right away, select it and choose **Review issue**. Return to either conversation from **Linked threads**.
+- With permission to edit the project and make source control changes, drag a card between columns or choose a status on the card. Check the change and choose **Update GitHub**. This updates the project field for everyone. It leaves the issue open or closed as before.
 
-## Compare a GitHub Project with T3 and email
+On mobile, open the **PRs** tab and choose **Boards** from the title menu, or go to **Boards** from **Issues**. Manage boards and bots on desktop or web.
 
-On desktop or web, open a bot with a GitHub Project and choose **Watch project**. Select one to four T3 projects. Check the server name when projects have the same name. You can include up to eight Gmail accounts or leave all of them unchecked. Choose the review model and limit, then **Start watching**.
+## Let bots review a board
 
-Keep the Personal server running and the app or browser tab where you started the watch connected to every selected server. You can leave the Bots page. That client shares short excerpts from up to six recent conversations per project with the bot server. **Waiting for T3** means the bot needs a fresh snapshot from that client before it can continue.
+Open the board and choose **Bots → Add** beside each bot you want to include. A bot can participate in several boards. Adding it gives it access to that board. To have it check for changes, select the bot and choose **Watch project**. Choose sources, a review model and a limit, then select **Start watching**. Each bot has its own watch on each board.
 
-The bot checks open issues against those conversations and up to 50 recent messages from the last 14 days per selected mailbox, including sent mail. It looks for issue links, numbers and matching terms. A new decision in T3, a changed email or an approaching review date can prompt a suggestion even if nobody edited the board. It can miss a decision outside those excerpts.
+You can check review dates alone or add context. Choose up to four T3 projects. Check the server name when projects have the same name. You can include up to eight Gmail accounts or, for a Slack bot, its unresolved Slack requests. Keep the Personal server running. If you selected T3 projects, keep the app or browser tab where you started the watch connected to their servers. You can leave the board. That client shares short excerpts from up to six recent conversations per project. **Waiting for T3** means the bot needs a fresh snapshot from that client.
 
-Reviews use issue details and relevant excerpts from T3 and at most one mailbox at a time. The default is six automatic reviews per 24 hours, with up to four per hour. An unchanged comparison skips automatic review unless a planned follow-up is due. **Review now with AI** requests one extra batch.
+The bot compares open issues with the selected sources. For email it checks up to 50 recent messages from the last 14 days per selected mailbox, including sent mail. It looks for issue links, numbers and matching terms. A decision in T3, a new message or an approaching review date can prompt a suggestion even if nobody edited the board. It can miss information outside those excerpts.
 
-Open the sources under a suggestion to check what changed. **Investigate in a thread** hands the question to a T3 agent. The watch itself never edits GitHub, sends mail or starts a conversation. **Mark handled** and **Reopen** change the suggestion in Personal only. You can **Pause** and **Resume** a watch. To change sources, choose **Stop watching** and select them again. Stopping clears the watch and its findings. Existing conversations remain.
+Reviews use issue details and relevant excerpts from at most one mailbox at a time. The default is six automatic reviews per watch per 24 hours, with up to four per hour. An unchanged comparison skips automatic review unless a planned follow-up is due. **Review now with AI** requests one extra batch.
+
+Filter by **Needs attention** and open an issue to see suggestions from participating bots and check their sources. **Investigate in a thread** hands the question to a T3 agent. The watch itself never edits GitHub, sends mail or starts a conversation. **Mark handled** and **Reopen** update the same suggestion on the board and in the bot's watch across connected devices.
+
+Choose **Pause** or **Resume** to control a watch. Removing a bot from a board pauses its watch there. To change sources, choose **Stop watching** and select them again. Stopping clears that watch and its findings. Existing conversations remain.
 
 ## Schedule a check
 

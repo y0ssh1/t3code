@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
 import { botGmailAddresses, type EnvironmentId, type ThreadId } from "@t3tools/contracts";
-import { BotIcon, CalendarClockIcon } from "lucide-react";
+import { BotIcon, CalendarClockIcon, KanbanIcon } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 import { T, useGT } from "gt-react";
 
@@ -54,6 +54,16 @@ export function BotThreadBar({
           <TooltipPopup>{source}</TooltipPopup>
         </Tooltip>
       </Link>
+      {binding.boardId && (
+        <Link
+          to="/boards"
+          search={{ machine: environmentId, board: binding.boardId }}
+          className="flex shrink-0 items-center gap-1 hover:text-foreground"
+        >
+          <KanbanIcon className="size-3.5" />
+          <T>Board</T>
+        </Link>
+      )}
       <div className="ml-auto shrink-0">
         {bot.archived ? (
           <T>Bot archived</T>

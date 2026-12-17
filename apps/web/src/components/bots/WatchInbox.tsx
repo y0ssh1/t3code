@@ -11,6 +11,7 @@ import {
   type BotList,
   type BotInsight,
   type BotWatchCommand,
+  type BotWatchConfig,
   type ModelSelection,
   type EnvironmentId,
   type BotOpenInput,
@@ -56,6 +57,8 @@ import { WatchSetup } from "./WatchSetup";
 export function WatchInbox({
   bot,
   supportsDrive,
+  boardId,
+  mailOnly,
   environmentId,
   threads,
   disabled,
@@ -64,6 +67,8 @@ export function WatchInbox({
 }: {
   bot: BotProfile;
   supportsDrive: boolean;
+  boardId?: string;
+  mailOnly?: boolean;
   environmentId: EnvironmentId;
   threads: typeof BotList.Type.threads;
   disabled: boolean;
@@ -72,14 +77,19 @@ export function WatchInbox({
 }) {
   const gt = useGT();
   const locale = useLocale();
-  const openLink = useOpenLink(null);
+  const project = !mailOnly && bot.githubProject;
   const navigate = useNavigate();
   const allowed = useAtomValue(serverEnvironment.changeBotWatch.permissionAtom(environmentId));
   const query = useEnvironmentQuery(
-    allowed ? serverEnvironment.botWatches({ environmentId, input: { botId: bot.id } }) : null,
+    allowed
+      ? serverEnvironment.botWatches({
+          environmentId,
+          input: { botId: bot.id, ...(boardId ? { boardId } : {}) },
+        })
+      : null,
   );
   const change = useAtomCommand(serverEnvironment.changeBotWatch);
-  const [grant, setGrant] = useProjectGrant(environmentId, bot.id);
+  const [grant, setGrant] = useProjectGrant(environmentId, bot.id, boardId);
   const [dialog, setDialog] = useState<"setup" | "compare" | "stop" | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
@@ -100,12 +110,12 @@ export function WatchInbox({
     }
     if (input.type === "start" && input.config.kind === "project") {
       const [first, ...rest] = input.config.projects;
-      setGrant({ watchId: input.config.approvalId, projects: [first, ...rest] });
+      if (first) setGrant({ watchId: input.config.approvalId, projects: [first, ...rest] });
     }
     if (input.type === "stop" && grant?.watchId === input.watchId) setGrant(null);
     setDialog(null);
   };
-  const watch = query.data?.[0];
+  const watch = query.data?.find((w) => !mailOnly || w.details?.config.kind === "gmail");
   const details = watch?.details;
   if (!allowed) return null;
   if (query.error)
@@ -122,11 +132,12 @@ export function WatchInbox({
     );
   if (!watch || !details) {
     const choose = (kind: "setup" | "compare") => {
-      void navigate({
-        to: "/bots",
-        search: { machine: environmentId, bot: bot.id },
-        replace: true,
-      });
+      if (!boardId)
+        void navigate({
+          to: "/bots",
+          search: { machine: environmentId, bot: bot.id },
+          replace: true,
+        });
       show(kind);
     };
     return (
@@ -136,7 +147,9 @@ export function WatchInbox({
             <T>Not watching</T>
           </h3>
           <p className="text-xs text-muted-foreground">
-            {bot.githubProject ? (
+            {boardId ? (
+              <T>Choose what this bot checks and how often it can review issues.</T>
+            ) : project ? (
               <T>Check for gaps between issues, T3 conversations and email.</T>
             ) : (
               <T>Get suggestions when new mail needs your attention.</T>
@@ -144,10 +157,10 @@ export function WatchInbox({
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {bot.gmail && (
+          {!boardId && bot.gmail && (
             <Button
               size="sm"
-              variant={bot.githubProject ? "outline" : "default"}
+              variant={project ? "outline" : "default"}
               disabled={busy}
               onClick={() => choose("setup")}
             >
@@ -155,7 +168,7 @@ export function WatchInbox({
               <T>Watch Gmail</T>
             </Button>
           )}
-          {bot.githubProject && (
+          {project && (
             <Button size="sm" disabled={busy} onClick={() => choose("compare")}>
               <RadioIcon />
               <T>Watch project</T>
@@ -165,6 +178,7 @@ export function WatchInbox({
         {(dialog === "setup" || dialog === "compare") && (
           <WatchSetup
             comparison={dialog === "compare"}
+            boardId={boardId}
             bot={bot}
             environmentId={environmentId}
             busy={busy}
@@ -207,107 +221,16 @@ export function WatchInbox({
     );
     const item = { ...ref, topic: alert.topic, version: alert.version };
     return (
-      <article key={alert.topic} className="min-w-0 space-y-2 py-4">
-        <h4 className="font-medium wrap-anywhere">{alert.title}</h4>
-        <p className="text-sm leading-relaxed text-muted-foreground wrap-anywhere">
-          {alert.action}
-        </p>
-        {alert.evidence.map((e) => {
-          const linkClass =
-            "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 py-0.5 text-xs text-muted-foreground hover:text-foreground hover:underline";
-          const at = <time dateTime={e.at}>{clock.format(Date.parse(e.at))}</time>;
-          if (e.kind === "thread") {
-            const project =
-              config.kind === "project"
-                ? config.projects.find(
-                    (p) => p.environmentId === e.environmentId && p.projectId === e.projectId,
-                  )
-                : undefined;
-            const target = scopeThreadRef(e.environmentId, e.threadId);
-            return (
-              <Link
-                key={`${e.environmentId}:${e.threadId}`}
-                to="/$environmentId/$threadId"
-                params={buildThreadRouteParams(target)}
-                className={linkClass}
-              >
-                <MessageSquareIcon className="size-3.5" />
-                {project && <span className="truncate">{project.name}</span>}
-                <span className="min-w-0 truncate">{e.title}</span>
-                {at}
-                <ArrowUpRightIcon className="size-3" />
-              </Link>
-            );
-          }
-          const url = e.kind === "issue" ? botIssueUrl(e) : botMailUrl(e.address, e.messageId);
-          return (
-            <div key={url}>
-              <a
-                href={url}
-                onClick={(event) => {
-                  event.preventDefault();
-                  void openLink(url, { event }).catch(console.error);
-                }}
-                className={linkClass}
-              >
-                {e.kind === "issue" ? (
-                  <CircleDotIcon className="size-3.5" />
-                ) : (
-                  <MailIcon className="size-3.5" />
-                )}
-                <span className="wrap-anywhere">
-                  {e.kind === "issue" ? `${e.repository}#${e.number}` : e.address}
-                </span>
-                <span className="min-w-0 truncate">{e.kind === "issue" ? e.title : e.subject}</span>
-                {at}
-                <ExternalLinkIcon className="size-3" />
-              </a>
-              {e.kind === "gmail" &&
-                e.documents?.map((d) => {
-                  const href = botDocumentUrl(e.address, d.id);
-                  return (
-                    <a
-                      className={linkClass}
-                      key={d.id}
-                      href={href}
-                      onClick={(event) => {
-                        event.preventDefault();
-                        void openLink(href, { event }).catch(console.error);
-                      }}
-                    >
-                      <FileTextIcon className="size-3.5" />
-                      <span>
-                        <T>Google Docs</T>
-                      </span>
-                      <span className="min-w-0 truncate">{d.title}</span>
-                      <ExternalLinkIcon className="size-3" />
-                    </a>
-                  );
-                })}
-            </div>
-          );
-        })}
-        <div className="flex flex-wrap gap-2 pt-1">
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={busy || !canOpen}
-            onClick={() => onOpen(item, config.modelSelection)}
-          >
-            {linked ? gt`Open thread` : gt`Investigate in a thread`}
-            <ArrowUpRightIcon />
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={busy}
-            onClick={() => void submit({ type: "resolve", ...item, done: !alert.done })}
-          >
-            {alert.done ? <Undo2Icon /> : <CheckIcon />}
-            {alert.done ? gt`Reopen` : gt`Mark handled`}
-          </Button>
-        </div>
-      </article>
+      <WatchFinding
+        key={alert.topic}
+        alert={alert}
+        linked={linked}
+        config={config}
+        canOpen={canOpen}
+        busy={busy}
+        onOpen={() => onOpen(item, config.modelSelection)}
+        onResolve={() => void submit({ type: "resolve", ...item, done: !alert.done })}
+      />
     );
   };
   return (
@@ -369,14 +292,23 @@ export function WatchInbox({
         </div>
         {config.kind === "project" && (
           <div className="space-y-1 text-xs text-muted-foreground wrap-anywhere">
-            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
-              <MessageSquareIcon className="size-3.5 shrink-0" />
-              {config.projects.map((p) => `${p.name} (${p.machine})`).join(" · ")}
-            </div>
-            <div className="flex flex-wrap items-center gap-x-1.5">
-              <MailIcon className="size-3.5 shrink-0" />
-              {config.accounts.join(" · ") || gt`No email selected`}
-            </div>
+            {config.projects.length > 0 && (
+              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+                <MessageSquareIcon className="size-3.5 shrink-0" />
+                {config.projects.map((p) => `${p.name} (${p.machine})`).join(" · ")}
+              </div>
+            )}
+            {config.includeSlack && (
+              <span>
+                <T>Slack</T>
+              </span>
+            )}
+            {!bot.slack && (
+              <div className="flex flex-wrap items-center gap-x-1.5">
+                <MailIcon className="size-3.5 shrink-0" />
+                {config.accounts.join(" · ") || gt`No email selected`}
+              </div>
+            )}
             {waiting && (
               <p role="status">
                 <T>Keep the client that started this watch connected to all selected projects.</T>
@@ -498,5 +430,137 @@ export function WatchInbox({
         </Dialog>
       )}
     </section>
+  );
+}
+
+export function WatchFinding({
+  alert,
+  linked,
+  config,
+  canOpen,
+  busy,
+  onOpen,
+  onResolve,
+}: {
+  alert: BotInsight;
+  linked: boolean;
+  config: BotWatchConfig;
+  canOpen: boolean;
+  busy: boolean;
+  onOpen: () => void;
+  onResolve: () => void;
+}) {
+  const gt = useGT();
+  const locale = useLocale();
+  const openLink = useOpenLink(null);
+  const clock = new Intl.DateTimeFormat(locale, {
+    hour: "numeric",
+    minute: "2-digit",
+    month: "short",
+    day: "numeric",
+  });
+  return (
+    <article className="min-w-0 space-y-2 py-4">
+      <h4 className="font-medium wrap-anywhere">{alert.title}</h4>
+      <p className="text-sm leading-relaxed text-muted-foreground wrap-anywhere">{alert.action}</p>
+      {alert.evidence.map((e) => {
+        const linkClass =
+          "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 py-0.5 text-xs text-muted-foreground hover:text-foreground hover:underline";
+        const at = <time dateTime={e.at}>{clock.format(Date.parse(e.at))}</time>;
+        if (e.kind === "thread") {
+          const project =
+            config.kind === "project"
+              ? config.projects.find(
+                  (p) => p.environmentId === e.environmentId && p.projectId === e.projectId,
+                )
+              : undefined;
+          const target = scopeThreadRef(e.environmentId, e.threadId);
+          return (
+            <Link
+              key={`${e.environmentId}:${e.threadId}`}
+              to="/$environmentId/$threadId"
+              params={buildThreadRouteParams(target)}
+              className={linkClass}
+            >
+              <MessageSquareIcon className="size-3.5" />
+              {project && <span className="truncate">{project.name}</span>}
+              <span className="min-w-0 truncate">{e.title}</span>
+              {at}
+              <ArrowUpRightIcon className="size-3" />
+            </Link>
+          );
+        }
+        const url =
+          e.kind === "issue"
+            ? botIssueUrl(e)
+            : e.kind === "slack"
+              ? e.url
+              : botMailUrl(e.address, e.messageId);
+        return (
+          <div key={url}>
+            <a
+              href={url}
+              onClick={(event) => {
+                event.preventDefault();
+                void openLink(url, { event }).catch(console.error);
+              }}
+              className={linkClass}
+            >
+              {e.kind === "issue" ? (
+                <CircleDotIcon className="size-3.5" />
+              ) : e.kind === "slack" ? (
+                <MessageSquareIcon className="size-3.5" />
+              ) : (
+                <MailIcon className="size-3.5" />
+              )}
+              <span className="wrap-anywhere">
+                {e.kind === "issue"
+                  ? `${e.repository}#${e.number}`
+                  : e.kind === "slack"
+                    ? gt`Slack`
+                    : e.address}
+              </span>
+              <span className="min-w-0 truncate">
+                {e.kind === "issue" || e.kind === "slack" ? e.title : e.subject}
+              </span>
+              {at}
+              <ExternalLinkIcon className="size-3" />
+            </a>
+            {e.kind === "gmail" &&
+              e.documents?.map((d) => {
+                const href = botDocumentUrl(e.address, d.id);
+                return (
+                  <a
+                    className={linkClass}
+                    key={d.id}
+                    href={href}
+                    onClick={(event) => {
+                      event.preventDefault();
+                      void openLink(href, { event }).catch(console.error);
+                    }}
+                  >
+                    <FileTextIcon className="size-3.5" />
+                    <span>
+                      <T>Google Docs</T>
+                    </span>
+                    <span className="min-w-0 truncate">{d.title}</span>
+                    <ExternalLinkIcon className="size-3" />
+                  </a>
+                );
+              })}
+          </div>
+        );
+      })}
+      <div className="flex flex-wrap gap-2 pt-1">
+        <Button size="sm" variant="outline" disabled={busy || !canOpen} onClick={() => onOpen()}>
+          {linked ? gt`Open thread` : gt`Investigate in a thread`}
+          <ArrowUpRightIcon />
+        </Button>
+        <Button size="sm" variant="ghost" disabled={busy} onClick={() => onResolve()}>
+          {alert.done ? <Undo2Icon /> : <CheckIcon />}
+          {alert.done ? gt`Reopen` : gt`Mark handled`}
+        </Button>
+      </div>
+    </article>
   );
 }

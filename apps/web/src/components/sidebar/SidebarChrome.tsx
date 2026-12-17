@@ -1,5 +1,6 @@
 import {
   BotIcon,
+  KanbanIcon,
   ArrowLeftIcon,
   ArrowRightIcon,
   ChartNoAxesColumnIcon,
@@ -246,9 +247,9 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const hasMcpFailures = useAtomValue(hasMcpFailuresAtom);
   const pullRequestsSupported = usePullRequestsSupported();
   const issuesSupported = useIssuesSupported();
-  const botsSupported = [...useServerConfigs().values()].some(
-    (config) => config?.environment.capabilities.personalBots,
-  );
+  const configs = [...useServerConfigs().values()];
+  const boardsSupported = configs.some((config) => config?.environment.capabilities.projectBoards);
+  const botsSupported = configs.some((config) => config?.environment.capabilities.personalBots);
   const [hiddenEntries] = useHiddenNavigationEntries();
   const closeMobileSidebar = () => {
     if (isMobile) {
@@ -317,6 +318,21 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
               icon={<PullRequestGlyph.pullRequest />}
               label={gt`Pull requests`}
               onClick={handlePullRequestsClick}
+            />
+          ) : null}
+          {boardsSupported ? (
+            <SidebarUtilityItem
+              icon={
+                <>
+                  <KanbanIcon />
+                  <SlackNotifications badge boards />
+                </>
+              }
+              label={gt`Boards`}
+              onClick={() => {
+                closeMobileSidebar();
+                void navigate({ to: "/boards" });
+              }}
             />
           ) : null}
           {botsSupported ? (

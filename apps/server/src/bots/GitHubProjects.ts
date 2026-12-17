@@ -1,5 +1,16 @@
-import { BotError, BotIssue, type BotProject, type BotProjectItem } from "@t3tools/contracts";
-import * as Cache from "effect/Cache";
+import {
+  BotError,
+  BotIssue,
+  type BoardStatusChange,
+  type BotProject,
+  type BotProjectItem,
+} from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
+import * as Equal from "effect/Equal";
+import * as RcMap from "effect/RcMap";
+import * as Semaphore from "effect/Semaphore";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -11,7 +22,10 @@ const projectQuery = (owner: "organization" | "user") => `
   query PersonalProject($login: String!, $number: Int!, $after: String) {
     owner: ${owner}(login: $login) {
       projectV2(number: $number) {
-        title
+        id title viewerCanUpdate
+        field(name: "Status") {
+          ... on ProjectV2SingleSelectField { id options { id name color } }
+        }
         items(first: 50, after: $after) {
           pageInfo { hasNextPage endCursor }
           nodes {
@@ -38,7 +52,16 @@ const projectQuery = (owner: "organization" | "user") => `
 const dateField = Schema.NullOr(Schema.Struct({ date: Schema.NullishOr(Schema.String) }));
 const repository = Schema.Struct({ nameWithOwner: BotIssue.fields.repository });
 const issueRef = { number: BotIssue.fields.number, repository };
+const StatusField = Schema.Struct({
+  id: Schema.String,
+  options: Schema.Array(
+    Schema.Struct({ id: Schema.String, name: Schema.String, color: Schema.String }),
+  ),
+});
 const Page = Schema.Struct({
+  id: Schema.String,
+  viewerCanUpdate: Schema.Boolean,
+  field: Schema.NullOr(StatusField),
   title: Schema.String,
   items: Schema.Struct({
     pageInfo: Schema.Struct({
@@ -99,43 +122,92 @@ const decodePage = Schema.decodeUnknownEffect(
   ),
 );
 
+const changeMutation = (clear: boolean) => `
+  mutation BoardStatus($project: ID!, $item: ID!, $field: ID!${clear ? "" : ", $option: String!"}) {
+    change: ${clear ? "clearProjectV2ItemFieldValue" : "updateProjectV2ItemFieldValue"}(input: {
+      projectId: $project itemId: $item fieldId: $field
+      ${clear ? "" : "value: { singleSelectOptionId: $option }"}
+    }) {
+      projectV2Item {
+        id updatedAt
+        status: fieldValueByName(name: "Status") { ... on ProjectV2ItemFieldSingleSelectValue { name } }
+      }
+    }
+  }
+`;
+const encodeChange = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+const decodeChange = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(
+    Schema.Struct({
+      data: Schema.Struct({
+        change: Schema.Struct({
+          projectV2Item: Schema.Struct({
+            id: Schema.String,
+            updatedAt: Schema.String,
+            status: Schema.NullOr(Schema.Struct({ name: Schema.String })),
+          }),
+        }),
+      }),
+      errors: Schema.optionalKey(Schema.Tuple([])),
+    }),
+  ),
+);
+
 export class GitHubProjects extends Context.Service<
   GitHubProjects,
   {
     readonly read: (url: string, scheduled?: boolean) => Effect.Effect<BotProject, BotError>;
+    readonly observe: (url: string) => Stream.Stream<BotProject, BotError>;
+    readonly setStatus: (url: string, input: BoardStatusChange) => Effect.Effect<void, BotError>;
   }
 >()("t3/bots/GitHubProjects") {}
 
 const make = Effect.gen(function* () {
   const runner = yield* ProcessRunner.ProcessRunner;
+  const request = Effect.fn("GitHubProjects.request")(function* (
+    stdin: string,
+    reason: "status" | "access",
+  ) {
+    const response = yield* runner
+      .run({
+        command: "gh",
+        args: ["api", "graphql", "--hostname", "github.com", "--input", "-"],
+        stdin,
+        maxOutputBytes: 2 * 1024 * 1024,
+        timeout: "15 seconds",
+      })
+      .pipe(Effect.mapError(BotError.wrap(reason)));
+    if (response.code !== 0) return yield* new BotError({ reason });
+    return response.stdout;
+  });
   const load = Effect.fn("GitHubProjects.load")(function* (url: string) {
     const [, kind, login, , number] = new URL(url).pathname.split("/");
     const query = projectQuery(kind === "orgs" ? "organization" : "user");
     const items = new Map<string, BotProjectItem>();
     let after: string | null = null;
+    let projectId = "";
     let title = "";
+    let canUpdate = false;
+    let field: typeof Page.Type.field = null;
+    let truncated = true;
     // Bound a manual refresh even if the project contains thousands of archived items.
     for (let page = 0; page < 10; page++) {
       const stdin = yield* encodeRequest({
         query,
         variables: { login: login!, number: Number(number), after },
       }).pipe(Effect.mapError(BotError.wrap("configuration")));
-      const response = yield* runner
-        .run({
-          command: "gh",
-          args: ["api", "graphql", "--hostname", "github.com", "--input", "-"],
-          stdin,
-          maxOutputBytes: 2 * 1024 * 1024,
-          timeout: "15 seconds",
-        })
-        .pipe(Effect.mapError(BotError.wrap("access")));
-      if (response.code !== 0) return yield* new BotError({ reason: "access" });
+      const response = yield* request(stdin, "access");
       const {
         data: {
           owner: { projectV2 },
         },
-      } = yield* decodePage(response.stdout).pipe(Effect.mapError(BotError.wrap("access")));
+      } = yield* decodePage(response).pipe(Effect.mapError(BotError.wrap("access")));
+      if (projectId && projectId !== projectV2.id)
+        return yield* new BotError({ reason: "conflict" });
+      projectId = projectV2.id;
       title = projectV2.title;
+      canUpdate = projectV2.viewerCanUpdate;
+      field = projectV2.field;
       for (const row of projectV2.items.nodes) {
         const content = row?.content;
         if (!row || row.isArchived || !content || content.__typename === "PullRequest") continue;
@@ -163,24 +235,106 @@ const make = Effect.gen(function* () {
         });
       }
       const next: typeof Page.Type.items.pageInfo = projectV2.items.pageInfo;
-      if (!next.hasNextPage) return { title, items: [...items.values()], truncated: false };
+      if (!next.hasNextPage) {
+        truncated = false;
+        break;
+      }
       if (!next.endCursor || next.endCursor === after)
         return yield* new BotError({ reason: "access" });
       after = next.endCursor;
     }
-    return { title, items: [...items.values()], truncated: true };
+    return {
+      projectId,
+      field,
+      snapshot: {
+        title,
+        items: [...items.values()],
+        truncated,
+        canUpdate,
+        statuses: field?.options.map(({ name, color }) => ({ name, color })) ?? [],
+      },
+    };
   });
 
-  // Tasks for different issues on the same schedule share one project read.
-  const scheduledReads = yield* Cache.make({
-    capacity: 16,
-    timeToLive: "45 seconds",
-    lookup: load,
+  // Every viewer and watch of a project shares one ordered stream. Idle boards stop retaining data.
+  const channels = yield* RcMap.make({
+    idleTimeToLive: "45 seconds",
+    lookup: Effect.fn("GitHubProjects.channel")(function* (url: string) {
+      const lock = yield* Semaphore.make(1);
+      const latest = yield* SubscriptionRef.make<BotProject | null>(null);
+      let fetched = -Infinity;
+      const publish = Effect.fn("GitHubProjects.publish")(function* (snapshot: BotProject) {
+        fetched = yield* Clock.currentTimeMillis;
+        if (!Equal.equals(yield* SubscriptionRef.get(latest), snapshot))
+          yield* SubscriptionRef.set(latest, snapshot);
+        return snapshot;
+      });
+      const read = Effect.fn("GitHubProjects.refresh")(function* (scheduled: boolean) {
+        const current = yield* SubscriptionRef.get(latest);
+        if (scheduled && current && (yield* Clock.currentTimeMillis) - fetched < 45_000)
+          return current;
+        return yield* publish((yield* load(url)).snapshot);
+      }, lock.withPermit);
+      const setStatus = Effect.fn("GitHubProjects.update")(function* (input: BoardStatusChange) {
+        // Resolve GitHub node IDs on this server. A stale drag must not overwrite a coworker's move.
+        const { projectId, field, snapshot } = yield* load(url);
+        yield* publish(snapshot);
+        const item = snapshot.items.find((i) => i.id === input.itemId);
+        if (!item || item.status !== input.previous)
+          return yield* new BotError({ reason: "conflict" });
+        if (!snapshot.canUpdate || !field) return yield* new BotError({ reason: "status" });
+        if (item.status === input.status) return;
+        const option = field.options.find((o) => o.name === input.status);
+        if (input.status !== null && !option) return yield* new BotError({ reason: "conflict" });
+        const stdin = yield* encodeChange({
+          query: changeMutation(input.status === null),
+          variables: {
+            project: projectId,
+            item: item.id,
+            field: field.id,
+            ...(option ? { option: option.id } : {}),
+          },
+        }).pipe(Effect.mapError(BotError.wrap("status")));
+        fetched = -Infinity;
+        const response = yield* request(stdin, "status");
+        const {
+          data: {
+            change: { projectV2Item: result },
+          },
+        } = yield* decodeChange(response).pipe(Effect.mapError(BotError.wrap("status")));
+        if (result.id !== item.id || (result.status?.name ?? null) !== input.status)
+          return yield* new BotError({ reason: "conflict" });
+        yield* publish({
+          ...snapshot,
+          items: snapshot.items.map((i) =>
+            i === item
+              ? {
+                  ...item,
+                  status: input.status,
+                  updatedAt: result.updatedAt > item.updatedAt ? result.updatedAt : item.updatedAt,
+                }
+              : i,
+          ),
+        });
+      }, lock.withPermit);
+      return { read, setStatus, latest };
+    }),
   });
   return GitHubProjects.of({
-    read: Effect.fn("GitHubProjects.read")((url, scheduled) =>
-      scheduled ? Cache.get(scheduledReads, url) : load(url),
-    ),
+    read: Effect.fn("GitHubProjects.read")(function* (url, scheduled) {
+      return yield* (yield* RcMap.get(channels, url.toLowerCase())).read(!!scheduled);
+    }, Effect.scoped),
+    observe: (url) =>
+      Stream.unwrap(
+        Effect.gen(function* () {
+          const channel = yield* RcMap.get(channels, url.toLowerCase());
+          yield* channel.read(false);
+          return SubscriptionRef.changes(channel.latest).pipe(Stream.filter((s) => s !== null));
+        }),
+      ),
+    setStatus: Effect.fn("GitHubProjects.setStatus")(function* (url, input) {
+      yield* (yield* RcMap.get(channels, url.toLowerCase())).setStatus(input);
+    }, Effect.scoped),
   });
 });
 

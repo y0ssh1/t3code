@@ -8,6 +8,7 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
+import { canonicalJsonDigest } from "./canonicalDigest.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
 
@@ -312,11 +313,72 @@ export const BotDrive = Schema.Struct({
 export type BotDrive = typeof BotDrive.Type;
 const DriveChange = { type: Schema.Literal("drive"), drive: Schema.NullOr(BotDrive) };
 
-const GitHubProjectUrl = TrimmedNonEmptyString.check(
+export const GitHubProjectUrl = TrimmedNonEmptyString.check(
   Schema.isPattern(
     /^https:\/\/github\.com\/(?:orgs|users)\/[a-zA-Z0-9-]{1,100}\/projects\/[1-9]\d{0,8}$/,
   ),
 );
+export const projectBoardId = (url: string) => canonicalJsonDigest(url.toLowerCase());
+
+export const projectBoardUrl = (url: string) =>
+  url
+    .trim()
+    .replace(/[?#].*$/, "")
+    .replace(/(?:\/views\/\d+)?\/?$/, "");
+
+const BoardName = TrimmedNonEmptyString.check(Schema.isMaxLength(120));
+export const ProjectBoard = Schema.Struct({
+  id: Digest,
+  name: BoardName,
+  githubProject: GitHubProjectUrl,
+  botIds: Schema.Array(BotId),
+  archived: Schema.optionalKey(Schema.Boolean),
+});
+export type ProjectBoard = typeof ProjectBoard.Type;
+
+export const BoardDirectory = Schema.Struct({
+  boards: Schema.Array(ProjectBoard),
+  bots: Schema.Array(
+    Schema.Struct({
+      id: BotId,
+      name: TrimmedNonEmptyString,
+      archived: Schema.Boolean,
+    }),
+  ),
+});
+export type BoardDirectory = typeof BoardDirectory.Type;
+
+export const BoardRef = Schema.Struct({ boardId: Digest });
+export const BoardChange = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("add"), githubProject: GitHubProjectUrl }),
+  Schema.Struct({ type: Schema.Literal("rename"), ...BoardRef.fields, name: BoardName }),
+  Schema.Struct({ type: Schema.Literal("archive"), ...BoardRef.fields, archived: Schema.Boolean }),
+  Schema.Struct({
+    type: Schema.Literal("member"),
+    ...BoardRef.fields,
+    botId: BotId,
+    joined: Schema.Boolean,
+  }),
+]);
+export type BoardChange = typeof BoardChange.Type;
+const boardItem = {
+  ...BoardRef.fields,
+  itemId: TrimmedNonEmptyString.check(Schema.isMaxLength(180)),
+};
+export const BoardStatusChange = Schema.Struct({
+  ...boardItem,
+  previous: Schema.NullOr(Schema.String),
+  status: Schema.NullOr(TrimmedNonEmptyString.check(Schema.isMaxLength(256))),
+});
+export type BoardStatusChange = typeof BoardStatusChange.Type;
+export const BoardOpenInput = Schema.Struct({
+  ...boardItem,
+  creationSource: Schema.optionalKey(Schema.Literals(["web", "mobile"])),
+  commandId: CommandId,
+  projectId: Schema.optionalKey(ProjectId),
+  modelSelection: ModelSelection,
+});
+
 export const BotSources = Schema.Struct({
   ...BotNotes,
   slack: Schema.optionalKey(SlackSource),
@@ -357,6 +419,7 @@ export const BotList = Schema.Struct({
       botId: BotId,
       threadId: ThreadId,
       projectId: ProjectId,
+      boardId: Schema.optionalKey(Digest),
       issueUrl: Schema.optionalKey(TrimmedNonEmptyString),
       insightTopic: Schema.optionalKey(TrimmedNonEmptyString),
       insightVersion: Schema.optionalKey(TrimmedNonEmptyString),
@@ -400,7 +463,10 @@ export const BotProjectItem = Schema.Struct({
   issue: Schema.NullOr(BotIssue),
 });
 export type BotProjectItem = typeof BotProjectItem.Type;
+export const BoardStatus = Schema.Struct({ name: Schema.String, color: Schema.String });
 export const BotProject = Schema.Struct({
+  statuses: Schema.optionalKey(Schema.Array(BoardStatus)),
+  canUpdate: Schema.optionalKey(Schema.Boolean),
   title: Schema.String,
   items: Schema.Array(BotProjectItem),
   truncated: Schema.Boolean,
@@ -441,6 +507,12 @@ const ThreadSource = {
 };
 export const BotEvidence = Schema.Union([
   GmailEvidence,
+  Schema.Struct({
+    kind: Schema.Literal("slack"),
+    url: SlackAlert.fields.url,
+    title: SlackAlert.fields.title,
+    at: IsoDateTime,
+  }),
   Schema.Struct({ kind: Schema.Literal("thread"), ...ProjectRef, ...ThreadSource }),
   Schema.Struct({
     kind: Schema.Literal("issue"),
@@ -490,9 +562,11 @@ export const BotComparisonConfig = Schema.Struct({
   ...ReviewSettings,
   kind: Schema.Literal("project"),
   approvalId: BotId,
+  boardId: Schema.optionalKey(Digest),
+  includeSlack: Schema.optionalKey(Schema.Boolean),
   githubProject: GitHubProjectUrl,
   accounts: Schema.Union([Schema.Tuple([]), BotGmailAddresses]).check(Schema.isMaxLength(8)),
-  projects: Schema.NonEmptyArray(BotProjectSource).check(
+  projects: Schema.Array(BotProjectSource).check(
     Schema.isMaxLength(4),
     Schema.makeFilter((projects) =>
       projects.every(
@@ -532,8 +606,12 @@ export const BotWatchCommand = Schema.Union([
   }),
 ]);
 export type BotWatchCommand = typeof BotWatchCommand.Type;
-export const BotWatchInput = Schema.Struct({ botId: Schema.optionalKey(BotId) });
+export const BotWatchInput = Schema.Struct({
+  botId: Schema.optionalKey(BotId),
+  boardId: Schema.optionalKey(Digest),
+});
 export const BotWatchStatus = Schema.Struct({
+  boardId: Schema.optionalKey(Digest),
   ...WatchRef,
   status: Schema.Literals([
     "watching",
@@ -571,6 +649,7 @@ export type BotWatchStatus = typeof BotWatchStatus.Type;
 export const BotWatchList = Schema.Array(BotWatchStatus);
 
 export const BotOpenInput = Schema.Struct({
+  boardId: Schema.optionalKey(Digest),
   commandId: CommandId,
   botId: BotId,
   itemId: Schema.optionalKey(TrimmedNonEmptyString),
@@ -589,6 +668,8 @@ export const BotThread = Schema.Struct({
 export class BotError extends Schema.TaggedError<BotError>()("BotError", {
   reason: Schema.Literals([
     "configuration",
+    "status",
+    "conflict",
     "missing",
     "access",
     "project",
@@ -615,6 +696,10 @@ export class BotError extends Schema.TaggedError<BotError>()("BotError", {
     switch (this.reason) {
       case "configuration":
         return "Could not read or save the local bot settings. Check personal-bots.json.";
+      case "conflict":
+        return "The board changed. Refresh and check the current status before trying again.";
+      case "status":
+        return "Could not change the GitHub Project status. Check project write access on this server and refresh.";
       case "missing":
         return "This bot or project item is no longer available. Refresh the list.";
       case "access":

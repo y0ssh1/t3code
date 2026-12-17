@@ -72,6 +72,8 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.subscribeServerConfig
   | typeof WS_METHODS.subscribeServerLifecycle
   | typeof WS_METHODS.scheduledTasksSubscribe
+  | typeof WS_METHODS.boardsList
+  | typeof WS_METHODS.boardsRead
   | typeof WS_METHODS.botsSlackAppStatus
   | typeof WS_METHODS.botsWatch
   | typeof WS_METHODS.botsSlackWatch

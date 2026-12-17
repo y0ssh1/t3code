@@ -1310,6 +1310,7 @@ const SPLIT_WS_RPC_PREFIXES = [
   "pullRequests",
   "issues",
   "bots",
+  "boards",
   "issueTrackers",
   "provider",
   "orchestration",
@@ -3593,6 +3594,11 @@ const layerWsRpc = (
         });
 
         const handlers = RemainingWsRpcGroup.of({
+          [WS_METHODS.boardsList]: () => bots.boards.directory,
+          [WS_METHODS.boardsRead]: (input) => bots.boards.observe(input),
+          [WS_METHODS.boardsChange]: (input) => bots.boards.change(input),
+          [WS_METHODS.boardsSetStatus]: (input) => bots.boards.setStatus(input),
+          [WS_METHODS.boardsOpen]: (input) => bots.boards.open(input),
           [WS_METHODS.botsList]: (input) => bots.list(input),
           [WS_METHODS.botsGmailAccounts]: (input) => bots.gmailAccounts(input),
           [WS_METHODS.botsDriveAccounts]: (input) => bots.driveAccounts(input),

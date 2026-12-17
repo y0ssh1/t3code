@@ -1,4 +1,9 @@
 import {
+  BoardRef,
+  BoardDirectory,
+  BoardChange,
+  BoardOpenInput,
+  BoardStatusChange,
   BotError,
   BotWatchInput,
   BotWatchList,
@@ -771,6 +776,11 @@ export const WS_METHODS = {
   pullRequestsSetLabels: "pullRequests.setLabels",
 
   // Issue tracking methods
+  boardsList: "boards.list",
+  boardsRead: "boards.read",
+  boardsChange: "boards.change",
+  boardsSetStatus: "boards.setStatus",
+  boardsOpen: "boards.open",
   botsList: "bots.list",
   botsGmailAccounts: "bots.gmailAccounts",
   botsDriveAccounts: "bots.driveAccounts",
@@ -1613,6 +1623,33 @@ const WsPullRequestsSetLabelsRpc = Rpc.make(WS_METHODS.pullRequestsSetLabels, {
 });
 
 const BotRpcError = Schema.Union([BotError, EnvironmentAuthorizationError]);
+const WsBoardsListRpc = Rpc.make(WS_METHODS.boardsList, {
+  payload: Schema.Struct({}),
+  success: BoardDirectory,
+  error: BotRpcError,
+  stream: true,
+});
+const WsBoardsReadRpc = Rpc.make(WS_METHODS.boardsRead, {
+  payload: BoardRef,
+  success: BotProject,
+  error: BotRpcError,
+  stream: true,
+});
+const WsBoardsChangeRpc = Rpc.make(WS_METHODS.boardsChange, {
+  payload: BoardChange,
+  success: BoardRef,
+  error: BotRpcError,
+});
+const WsBoardsSetStatusRpc = Rpc.make(WS_METHODS.boardsSetStatus, {
+  payload: BoardStatusChange,
+  success: Schema.Void,
+  error: BotRpcError,
+});
+const WsBoardsOpenRpc = Rpc.make(WS_METHODS.boardsOpen, {
+  payload: BoardOpenInput,
+  success: BotThread,
+  error: BotRpcError,
+});
 const WsBotsListRpc = Rpc.make(WS_METHODS.botsList, {
   payload: BotListInput,
   success: BotList,
@@ -2807,6 +2844,11 @@ export class RpcScopeAuthorization extends RpcMiddleware.Service<RpcScopeAuthori
 ) {}
 
 export const WsRpcGroup = RpcGroup.make(
+  WsBoardsListRpc,
+  WsBoardsReadRpc,
+  WsBoardsChangeRpc,
+  WsBoardsSetStatusRpc,
+  WsBoardsOpenRpc,
   WsBotsListRpc,
   WsBotsGmailAccountsRpc,
   WsBotsDriveAccountsRpc,

@@ -6705,6 +6705,7 @@
   "a98430e73239726f": "Añadir proyecto",
   "5e80a98bcdfca4b7": "Abrir carpeta de WSL",
   "62b66356b58cb841": "Abrir pull requests",
+  "535ab7efa161c72f": "Abrir tableros",
   "b965d3764623339a": "Abrir bots",
   "6e63446be265174c": "Abrir issues",
   "c239ef746faef305": "Usar T3 Code en otra app (MCP)",
@@ -8386,7 +8387,11 @@
           [
             "term",
             "select",
-            { "cr": "solicitud de cambios", "mr": "merge request", "other": "pull request" }
+            {
+              "cr": "solicitud de cambios",
+              "mr": "merge request",
+              "other": "pull request"
+            }
           ]
         ],
         "other": [
@@ -8395,7 +8400,11 @@
           [
             "term",
             "select",
-            { "cr": "solicitudes de cambios", "mr": "merge requests", "other": "pull requests" }
+            {
+              "cr": "solicitudes de cambios",
+              "mr": "merge requests",
+              "other": "pull requests"
+            }
           ]
         ]
       }
@@ -9384,6 +9393,8 @@
   "8a14afafd0d9a168": "Actualizar proyecto",
   "a548771380877e28": "Buscar por título, estado o candidato",
   "79143dd241081435": "Filtrar elementos del proyecto",
+  "0329976d38342cac": "Vista de tablero",
+  "15f5f03f58a86ce7": "Vista de lista",
   "97f204a836c05a1d": "Ordenar elementos del proyecto",
   "126b310d35c3bebc": "Consulta las fuentes de este bot para detectar novedades. Explica aquí qué necesita atención y sugiere los siguientes pasos. No envíes ni modifiques nada.",
   "e8911bafd56d2b42": "La fuente del bot ha cambiado. Inicia otra solicitud.",
@@ -10218,7 +10229,13 @@
   "d567966a45ff32be": "Trabajo del subagente",
   "4740c38b2edd194d": "Solo lectura. Estos subagentes no pueden recibir mensajes.",
   "5a0125dd9241cdec": "Cargando…",
+  "77f09bf9579aa93a": "Haz seguimiento de las incidencias e invita a bots a revisarlas contigo.",
+  "50c976450ade8d75": "Añadir tablero",
+  "18a441a40cb4fc37": "Tableros archivados",
+  "7dd4f48d0bf7a3d5": "Se pausará el seguimiento de este tablero. Se conservarán las incidencias de GitHub y los hilos de T3. Podrás restaurar el tablero más tarde.",
+  "0ea313a76fa57ccd": "Archivar tablero",
   "55e7c340be527e0c": "Sin supervisión",
+  "ea0bb6a06c1d3270": "Elige qué comprueba este bot y con qué frecuencia puede revisar las incidencias.",
   "cebdb262d988469c": "Busca discrepancias entre las incidencias, las conversaciones de T3 y el correo.",
   "7f1360aa26b43dae": "Recibe sugerencias cuando el correo nuevo requiera tu atención.",
   "c68f5ae89a9a5fbc": "Supervisar Gmail",
@@ -10235,10 +10252,13 @@
   "51165fc9fb55fced": "Cuentas de Gmail (opcional)",
   "5b4e100bf1ecb304": "Cargando cuentas…",
   "0ddc2baa60892ba7": "No hay cuentas de Gmail conectadas. Puedes continuar sin correo.",
+  "181bb054dc19c7f7": "Elige las fuentes que quieres contrastar con las incidencias abiertas. También puedes comprobar solo las fechas de revisión.",
   "370e57041dce340c": "Compara las incidencias abiertas con conversaciones recientes y, si quieres, con el correo. Elige las fuentes que puede usar el bot.",
+  "629b0901b6bf7e4d": "Incluir las solicitudes de Slack pendientes de este bot",
   "9aa391c4d2fe8a7d": "Hasta 50 mensajes de los últimos 14 días por cuenta seleccionada. Cada cuenta se revisa por separado.",
   "32875d7218043718": "Solo se considera el correo nuevo de las cuentas marcadas. Cada cuenta se revisa por separado.",
   "7791f4dab38613c8": "Conecta una cuenta local de Codex para revisar los avisos.",
+  "4434277f3bf76d5b": "El servidor comprueba el tablero incluso si cierras T3. El modelo recibe los detalles de las incidencias y fragmentos relevantes de las fuentes seleccionadas. No se publica ni se modifica nada.",
   "0947ab13580d61db": "Mantén esta aplicación conectada. Comparte con el servidor del bot extractos breves de hasta seis hilos recientes por proyecto. El modelo recibe los extractos pertinentes y los detalles de las incidencias. No se publica ni se cambia nada.",
   "9e69766fa46e2c40": "El correo nuevo se detecta sin IA. Las revisiones envían fragmentos breves al modelo elegido. No se envían mensajes ni se marcan como leídos.",
   "e693d38ce7e50800": "Las solicitudes urgentes tienen prioridad. Los demás mensajes se agrupan durante unos 10 minutos. Todas las cuentas del bot comparten un límite de hasta cuatro revisiones automáticas por hora.",
@@ -10968,6 +10988,18 @@
   "2af34ab5b17d84bc": "Los mensajes esperan hasta que inicies una revisión.",
   "57886ae9c159ba86": "Requiere atención",
   "763c9423e0d67b01": "Atendido",
+  "718fd54d081fa7fa": "Trabajar en esta incidencia",
+  "2513cb412902369a": "Mi hilo",
+  "be20e09b2cfa42f5": "Espacio de trabajo del tablero",
+  "f7068768fdf3e96b": "Hilos vinculados",
+  "9a7b3c8723394389": "Trabajar en esta incidencia",
+  "6e2b5280867e4282": "Mi hilo",
+  "fca469184e4fdc7b": "Espacio de trabajo del tablero",
+  "eedf7e42fdfb8157": "Conecta un proveedor para empezar.",
+  "98c290ffe2f44db1": "Revisar incidencia",
+  "aed763efb0a6d555": "Nuevo hilo",
+  "9adc471b1eea1b49": "Todos los elementos",
+  "7b0aa21dde485b57": "Abiertas",
   "1fc00bbdb4cb38b0": "Un bot encontró algo que revisar",
   "13ec175d5e814617": "Una solicitud de Slack requiere tu atención",
   "933d33f64c6aaa41": "Ver solicitud",
@@ -11844,6 +11876,9 @@
   "924e0352121dc0b3": "Desvincular",
   "e544353b2d8a5979": "Abriendo…",
   "b6363a52eb8619d8": "Bots",
+  "9e0e71048f2e77ca": "Archivado",
+  "661d616d3e485d85": "Quitar del tablero",
+  "a7e790531e1a272b": "Si quitas el bot, se pausará su seguimiento de este tablero. Los demás seguimientos seguirán activos.",
   "a20d4ac06eee75ea": "Conéctate a un servidor que admita bots.",
   "d0cb3b1f8665e7a0": "Necesitas permiso para gestionar hilos en este servidor.",
   "8e537622505ef7e5": "Cargando bots…",
@@ -11985,6 +12020,7 @@
   "8bd64658c68c661b": [["used"], " de ", ["limit"], " revisiones automáticas · 24 h"],
   "a1837e8970bd115d": [["count"], " tokens"],
   "b7bb5680fa3c25f7": "Aquí aparecerán los cambios sugeridos y las discrepancias junto con sus fuentes.",
+  "e05682fd36bc217f": "Slack",
   "8ac7383058617d75": "Disponible",
   "4e2581faaf504db5": "Comprobando el estado del relay",
   "26f1c8878ff5e122": "Añadiendo…",
@@ -13022,14 +13058,21 @@
   "db66342cff57403d": ["Inicio ", ["date"]],
   "68c35cef1da76ccb": ["Candidato ", ["name"]],
   "415495b970798eec": ["Principal #", ["number"]],
+  "ee79e9a88f5e8b1c": "Sin estado",
   "10c7f8d2fec3395d": "Revisar incidencia",
   "a78169384cbf25a5": "Fecha de revisión",
   "3d09a0b09a4f6800": "Actualizados recientemente",
   "b844b54d488e58a0": "Consultando GitHub…",
   "e8667e6d72f788b3": "Se muestran los primeros 500 elementos del proyecto.",
   "3e68352e1e1358e3": "No hay elementos coincidentes.",
+  "00a52c71aa818e6e": "Este elemento ya no está en el tablero.",
   "a94f4f487f873c7c": "Borrador",
   "987796c2241442d7": "Cerrado",
+  "204167c06dc9fb6e": "Estado",
+  "40d809e7d671b98b": "Sin estado",
+  "ce7b7ce9e030ee14": "Actualizar GitHub",
+  "19b8c61eefe93199": "El estado cambió mientras editabas. Comprueba el estado actual y vuelve a elegir.",
+  "2448bc8a8b9ecf71": "Sugerencias de bots",
   "c55b78e95e1d2c80": "Revisa esta incidencia y sus comentarios. Resume en este hilo los cambios, la fecha de revisión, las preguntas pendientes y las propuestas de actuación. No publiques ni modifiques nada.",
   "b09ad1ea73a1d76c": "Más recientes",
   "ee07a37a7d4fa36f": "No se pudo cargar la página siguiente.",
@@ -13771,7 +13814,17 @@
   "ec4bf0bce12d6b9c": "Vinculando...",
   "3e42814d5a07cf27": "Vincular",
   "2fa87a620c5db1e0": "Vincular pull request",
-  "d623762e04508b76": [{ "i": 1, "v": "v" }, " quiere fusionar en ", { "i": 2, "v": "v" }],
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " quiere fusionar en ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0c29d9cc83d6b7a4": "No se pudo guardar el acceso de los mantenedores",
   "0132728080519974": [
     "No se pudo copiar el enlace de la ",
@@ -15422,7 +15475,14 @@
   "90084d8fffa782d8": "Vinculada por ti",
   "d7ed527e069220cf": "Creada desde este hilo",
   "8f6d43742110dd63": "Vinculada por el agente",
-  "a3d03da7c8b9912e": ["vinculada", " ", { "i": 1, "v": "v" }],
+  "a3d03da7c8b9912e": [
+    "vinculada",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3b86a20ad2f01d95": "Encontrada en la pila",
   "edd5611a96a67013": "Descartada",
   "3d6039f3e56f6448": "Esperando el estado del host",
@@ -15455,10 +15515,24 @@
   "5f029a6440de2840": "Elementos vinculados no disponibles",
   "f4c3f09d10b451b3": "El entorno del hilo no está disponible.",
   "d2645d42c8609ac7": [
-    ["count", "plural", { "one": [["count"], " vinculada"], "other": [["count"], " vinculadas"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " vinculada"],
+        "other": [["count"], " vinculadas"]
+      }
+    ]
   ],
   "5b244ccb8a5d771e": [
-    ["count", "plural", { "one": [["count"], " abierta"], "other": [["count"], " abiertas"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " abierta"],
+        "other": [["count"], " abiertas"]
+      }
+    ]
   ],
   "106c1bf3308a8c33": "Siguiendo: el agente se activa cuando terminan las comprobaciones, alguien comenta o la rama tiene conflictos",
   "15a560968264b0ed": "Abrir",
@@ -16158,7 +16232,16 @@
   "e05df18a60c4310e": "Política compartida",
   "1a242d5421628927": "Controla si el trabajo en segundo plano puede ejecutarse cuando vence un intervalo suscrito.",
   "77fdf9a4e5c0285d": "Actualiza en segundo plano el estado de las ramas remotas.",
-  "f611fca39aa67e8f": [["count", "plural", { "one": "segundo", "other": "segundos" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "segundo",
+        "other": "segundos"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "Intervalo de estado de los proveedores",
   "bae66b38e31db722": "Actualiza la disponibilidad, las versiones y el estado de autenticación de los proveedores. Las actualizaciones del catálogo de modelos siguen a las comprobaciones de actualización de proveedores.",
   "4105164e21ea3baf": "Monitor de energía del host",
@@ -18141,6 +18224,8 @@
   "111a44209dc6e701": "Quitar",
   "daafb41c2b3c066f": "En el archivo del espacio de trabajo",
   "2c5c798252f91fdc": "Añadir",
+  "40d4d718f7ba614e": "Gestionar bots",
+  "0f5b427987aa98b9": "Borrador",
   "7e4d1ce9725c2327": "Sigue un repositorio o una carpeta en cualquier lugar del equipo de este proyecto.",
   "477d4252dc7c3df4": "Ruta de la carpeta",
   "d00aa47a947923ee": "Cargando carpetas…",
@@ -18937,9 +19022,29 @@
   "916cac37cfe13e64": "Esta acción no se puede deshacer.",
   "b0526919863fa87e": "No se pudo actualizar la tarea programada",
   "93efe2d31392f93f": "En pausa",
+  "f1f55521bea76543": "Tablero",
   "11bc4ae91e0f7ed8": "Bot archivado",
+  "49338eaf60e26202": "Añadir un bot",
+  "af45464416d9bf22": "Al añadir un bot, le das acceso a este tablero. El seguimiento solo empieza cuando eliges las fuentes y lo activas.",
   "fc45ea6fd35f660f": "Programar revisión",
   "1c5c9c9f9ad34439": "Seleccionar entorno",
+  "8bd7c4a230951341": "Tablero",
+  "040d590f076e91c7": "Seleccionar tablero",
+  "fc2edf7140b6543d": "Abrir en GitHub",
+  "63695b3aa12c17f2": "Configuración del tablero",
+  "48f4d843a058a235": "Añadir tablero",
+  "4048c10ba1ec4752": "Tablero no disponible",
+  "257ca80fa6d06cdc": "Añadir un proyecto de GitHub",
+  "b3f81a8594f33789": "¿Archivar tablero?",
+  "56424ffbd990bc59": "Tableros archivados",
+  "deef44354b4933f0": "Nombre del tablero",
+  "4fe08c891525fa88": "URL del proyecto de GitHub",
+  "171e192c0137504b": "Archivar tablero",
+  "38cff4f1fa314e4a": "Restaurar",
+  "85409ca587990be9": "Abrir tablero",
+  "dbcec9874945a3ca": "Comprobando GitHub…",
+  "25ea09cd62637cca": "Tableros",
+  "49f5f6e12db7f579": "Conéctate a un servidor con los tableros habilitados.",
   "f818531ccfe9ab05": "No se pudo leer Slack. Comprueba la conexión de Codex y el acceso al canal.",
   "426df1de18b74783": "No se pudo guardar el bot",
   "03027d58fe8e299a": "Bots",
@@ -21642,6 +21747,7 @@
   "2fbd421139ce3c29": "Atrás",
   "c4828c33d09ed09c": "Adelante",
   "18600b36873c0a35": "Inicio de T3 Code",
+  "f694b45839e78371": "Tableros",
   "aba2fe3ecdb4e1ed": [
     [
       "count",

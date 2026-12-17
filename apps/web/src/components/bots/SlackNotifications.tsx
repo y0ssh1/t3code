@@ -27,14 +27,21 @@ function useWatchSummary(environmentId: EnvironmentId, personal: boolean) {
 }
 
 function SlackDot({
+  boards,
   environmentId,
   personal,
 }: {
   environmentId: EnvironmentId;
+  boards?: boolean;
   personal: boolean;
 }) {
   const watches = useWatchSummary(environmentId, personal);
-  if (!watches?.some((watch) => watch.pending > 0)) return null;
+  if (
+    !watches?.some(
+      (watch) => watch.pending > 0 && Boolean("boardId" in watch && watch.boardId) === !!boards,
+    )
+  )
+    return null;
   return (
     <span
       aria-hidden
@@ -58,23 +65,34 @@ function EnvironmentNotifications({
   useEffect(() => {
     if (!watches) return;
     for (const watch of watches) {
-      const previous = seen.current.get(watch.botId);
+      const board = "boardId" in watch ? watch.boardId : undefined;
+      const key = "watchId" in watch ? watch.watchId : watch.botId;
+      const previous = seen.current.get(key);
       const latest = watch.latest ?? "";
       if (previous !== undefined && latest <= previous) continue;
-      seen.current.set(watch.botId, latest);
+      seen.current.set(key, latest);
       if (previous === undefined || !watch.pending || watch.status === "paused") continue;
       const looking = document.visibilityState === "visible" && document.hasFocus();
       const { pathname, search } = router.state.location;
       if (
         looking &&
-        pathname === "/bots" &&
+        (board ? pathname === "/boards" && search.board === board : pathname === "/bots") &&
         search.machine === environmentId &&
         search.bot === watch.botId
       )
         continue;
       const mode = getClientSettings().notificationMode;
       const open = () => {
-        void router.navigate({ to: "/bots", search: { machine: environmentId, bot: watch.botId } });
+        if (board)
+          void router.navigate({
+            to: "/boards",
+            search: { machine: environmentId, board, bot: watch.botId },
+          });
+        else
+          void router.navigate({
+            to: "/bots",
+            search: { machine: environmentId, bot: watch.botId },
+          });
       };
       const title = personal
         ? gt`A bot found something to review`
@@ -106,7 +124,7 @@ function EnvironmentNotifications({
         continue;
       try {
         const notification = new Notification(title, {
-          tag: `${personal ? "bot" : "slack"}:${environmentId}:${watch.botId}`,
+          tag: `${personal ? "bot" : "slack"}:${environmentId}:${key}`,
           silent: true,
         });
         notification.addEventListener("click", () => {
@@ -129,15 +147,21 @@ function EnvironmentNotifications({
   );
 }
 
-export function SlackNotifications({ badge = false }: { badge?: boolean }) {
+export function SlackNotifications({
+  badge = false,
+  boards = false,
+}: {
+  badge?: boolean;
+  boards?: boolean;
+}) {
   const configs = useServerConfigs();
   const Component = badge ? SlackDot : EnvironmentNotifications;
   return [...configs].flatMap(([id, config]) => [
-    config.environment.capabilities.slackWatch ? (
+    !boards && config.environment.capabilities.slackWatch ? (
       <Component key={id} personal={false} environmentId={id} />
     ) : null,
     config.environment.capabilities.botWatches ? (
-      <Component key={`watch:${id}`} personal environmentId={id} />
+      <Component key={`watch:${id}`} personal boards={boards} environmentId={id} />
     ) : null,
   ]);
 }

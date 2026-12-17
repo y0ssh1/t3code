@@ -86,6 +86,9 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.serverPrepareTriage]: AuthOrchestrationOperateScope,
   [WS_METHODS.botsSlackAppChange]: AuthProvidersManageScope,
   [WS_METHODS.botsSlackAppStatus]: AuthProvidersManageScope,
+  [WS_METHODS.boardsChange]: AuthOrchestrationOperateScope,
+  [WS_METHODS.boardsSetStatus]: AuthSourceControlWriteScope,
+  [WS_METHODS.boardsOpen]: AuthOrchestrationOperateScope,
   [WS_METHODS.botsWatchChange]: AuthOrchestrationOperateScope,
   [WS_METHODS.botsChange]: AuthOrchestrationOperateScope,
   [WS_METHODS.botsOpen]: AuthOrchestrationOperateScope,
@@ -129,6 +132,8 @@ export function clientRpcRequiredScopes(
   method: string,
   input: unknown,
 ): readonly AuthEnvironmentScope[] {
+  if (method === WS_METHODS.boardsSetStatus)
+    return [AuthSourceControlWriteScope, AuthOrchestrationOperateScope];
   if (
     method === WS_METHODS.botsSlackAppChange ||
     method === WS_METHODS.botsSlackAppStatus ||

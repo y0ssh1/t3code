@@ -72,6 +72,7 @@
   "84b2622c626d0b01": "Subagent work",
   "b66171431b1948db": "Arrange threads",
   "39727ba5f67a4a40": ["Thread on ", ["label"]],
+  "f694b45839e78371": "Boards",
   "92e0c20d16914811": "Labels",
   "d37430d49c7b81e2": "Assignees",
   "2ed828f101ee52bf": "Filter by label",
@@ -888,6 +889,8 @@
   "9d4dd7d1d3c2c1bf": "Issues unavailable",
   "129754340233135d": "Update the environment's T3 Code server to browse issues.",
   "a20baba0c6f9c47f": "Connect an environment",
+  "f1ea605d4b181082": "You need permission to operate threads on this server.",
+  "64e0a9e03334af08": "Add a GitHub Project in Boards on web or desktop.",
   "6302509a41c43566": "Add an environment in Settings to browse its issues.",
   "ee07a37a7d4fa36f": "The next page failed.",
   "72676bb6ee0259c2": "State",
@@ -1523,6 +1526,7 @@
   "aab252b6f21fd9e3": "Edit",
   "a23adc330fb9a3a3": "Show less",
   "c269e209043238c5": "Show more",
+  "539afe041011431c": "Open project in GitHub",
   "9ff8fea51677383d": "Checks completed",
   "157fff4c984665e4": "Checks failing",
   "e4069c27c3532b77": "Checks running",
@@ -3609,6 +3613,7 @@
   "8deda35b623b297e": "Read only. These subagents cannot take messages.",
   "660d4592c4e9501d": "The provider has no record of which subagents this call started.",
   "91d4bb5c268624f3": "Refresh",
+  "03027d58fe8e299a": "Bots",
   "c2c58c0234355f79": "Subagent",
   "19706e06b349f9c3": "Earlier steps are not shown.",
   "31534e5a9b2104e4": "No transcript yet.",
@@ -7920,7 +7925,13 @@
   "82aeb2358dc16045": ["Waiting on ", ["groups"]],
   "1bd9dfcadea4c554": ["Running ", ["groups"]],
   "5caab9cd43475707": ["Waiting on you · ", ["kind"]],
-  "ece450a743ee54dc": ["Waiting on you · ", { "i": 1, "v": "v" }],
+  "ece450a743ee54dc": [
+    "Waiting on you · ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3e1325a7c4923f84": "Needs you",
   "94d9357656f20c22": ["Waiting on you · ", ["tasks"]],
   "d0a56145cb89b208": "Waiting on a subagent",
@@ -11196,6 +11207,17 @@
   "002002033d8524aa": ["“", ["title"], "” will be removed."],
   "1abf6226cbbaa6cb": "Discard",
   "12a912f709be37d3": "The pending task could not be removed.",
+  "969c6dfdfacd5f51": "Needs attention",
+  "577adf11a74c3b7f": "No matching items.",
+  "e466e4e3fce52899": "Showing the first 500 project items.",
+  "ee79e9a88f5e8b1c": "No status",
+  "0f5b427987aa98b9": "Draft",
+  "fc2edf7140b6543d": "Open in GitHub",
+  "f2e97dffd6828aae": "Update GitHub",
+  "9f25feb90583ab95": "Reopen",
+  "b4e7eace185ea5cc": "Mark handled",
+  "a33622b911f05719": "Connect an environment",
+  "d0cb3b1f8665e7a0": "You need permission to operate threads on this server.",
   "6a66deb361123960": "Posting comment",
   "75a44bdd14d5f8f2": "Comment",
   "77a81425efc4d055": "Comment audience",
@@ -12361,6 +12383,11 @@
   "8aecbd38f1facf71": "Approve access in your browser. It then opens a page that may not load: copy that page's address and paste it here.",
   "4740c38b2edd194d": "Read only. These subagents cannot take messages.",
   "5a0125dd9241cdec": "Loading…",
+  "7156555eb4ea180c": "Add a GitHub Project in Boards on web or desktop.",
+  "b6363a52eb8619d8": "Bots",
+  "3e68352e1e1358e3": "No matching items.",
+  "e8667e6d72f788b3": "Showing the first 500 project items.",
+  "987796c2241442d7": "Closed",
   "292cccd1075abd6e": "The provider has no record of which subagents this call started.",
   "9c1ae7fa9c9b2d0d": "Earlier steps are not shown.",
   "19074843c7d134dc": "No transcript yet.",
@@ -13404,7 +13431,14 @@
   "9f93cd2411723c4a": "Long-press a thread. Choose More → Add to group, or More → Group if already grouped. Forks and agent-started threads join automatically. Subagents stay separate.",
   "3842b7c563d94e76": "Long-press a thread. Under More (then Organize if shown), choose Add to group or Move to group. Forks and agent-started threads join automatically. Subagents stay separate.",
   "47cd1f3aafc890ef": [
-    ["count", "plural", { "one": [["shown"], " thread"], "other": [["shown"], " threads"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["shown"], " thread"],
+        "other": [["shown"], " threads"]
+      }
+    ]
   ],
   "5ca008b1629ffacb": ["Pull requests: ", ["count"]],
   "3e9a8eef15d24479": "Shows the group's threads.",

@@ -6649,6 +6649,7 @@
   "a98430e73239726f": "Lägg till projekt",
   "5e80a98bcdfca4b7": "Öppna WSL-mapp",
   "62b66356b58cb841": "Öppna pull requests",
+  "535ab7efa161c72f": "Öppna tavlor",
   "b965d3764623339a": "Öppna botar",
   "6e63446be265174c": "Öppna ärenden",
   "c239ef746faef305": "Använd T3 Code i en annan app (MCP)",
@@ -8324,7 +8325,11 @@
           [
             "term",
             "select",
-            { "cr": "ändringsbegäran", "mr": "merge request", "other": "pull request" }
+            {
+              "cr": "ändringsbegäran",
+              "mr": "merge request",
+              "other": "pull request"
+            }
           ]
         ],
         "other": [
@@ -8333,7 +8338,11 @@
           [
             "term",
             "select",
-            { "cr": "ändringsbegäranden", "mr": "merge requests", "other": "pull requests" }
+            {
+              "cr": "ändringsbegäranden",
+              "mr": "merge requests",
+              "other": "pull requests"
+            }
           ]
         ]
       }
@@ -9340,6 +9349,8 @@
   "8a14afafd0d9a168": "Uppdatera projekt",
   "a548771380877e28": "Sök på rubrik, status eller kandidat",
   "79143dd241081435": "Filtrera projektposter",
+  "0329976d38342cac": "Tavelvy",
+  "15f5f03f58a86ce7": "Listvy",
   "97f204a836c05a1d": "Sortera projektposter",
   "126b310d35c3bebc": "Kontrollera om det finns ny information i botens källor. Beskriv vad som behöver uppmärksammas och föreslå nästa steg här. Skicka eller ändra ingenting.",
   "e8911bafd56d2b42": "Botens källa har ändrats. Starta ett nytt uppdrag.",
@@ -10179,7 +10190,13 @@
   "d567966a45ff32be": "Subagentarbete",
   "4740c38b2edd194d": "Endast läsning. De här subagenterna kan inte ta emot meddelanden.",
   "5a0125dd9241cdec": "Läser in…",
+  "77f09bf9579aa93a": "Följ ärenden här och bjud in botar att granska dem tillsammans med dig.",
+  "50c976450ade8d75": "Lägg till tavla",
+  "18a441a40cb4fc37": "Arkiverade tavlor",
+  "7dd4f48d0bf7a3d5": "Bevakningarna på tavlan pausas. GitHub-ärenden och T3-trådar finns kvar. Du kan återställa tavlan senare.",
+  "0ea313a76fa57ccd": "Arkivera tavla",
   "55e7c340be527e0c": "Bevakning avstängd",
+  "ea0bb6a06c1d3270": "Välj vad boten ska kontrollera och hur ofta den får granska ärenden.",
   "cebdb262d988469c": "Leta efter skillnader mellan ärenden, T3-konversationer och e-post.",
   "7f1360aa26b43dae": "Få förslag när ny e-post behöver din uppmärksamhet.",
   "c68f5ae89a9a5fbc": "Bevaka Gmail",
@@ -10196,10 +10213,13 @@
   "51165fc9fb55fced": "Gmail-konton (valfritt)",
   "5b4e100bf1ecb304": "Läser in konton…",
   "0ddc2baa60892ba7": "Inga Gmail-konton är anslutna. Du kan fortsätta utan e-post.",
+  "181bb054dc19c7f7": "Välj vilka källor som ska jämföras med öppna ärenden. Du kan också välja att bara kontrollera granskningsdatum.",
   "370e57041dce340c": "Jämför öppna ärenden med de senaste konversationerna och valfri e-post. Välj de källor som boten får använda.",
+  "629b0901b6bf7e4d": "Ta med botens obesvarade förfrågningar i Slack",
   "9aa391c4d2fe8a7d": "Upp till 50 meddelanden från de senaste 14 dagarna per valt konto. Varje konto granskas separat.",
   "32875d7218043718": "Endast ny e-post på markerade konton beaktas. Varje konto granskas separat.",
   "7791f4dab38613c8": "Anslut ett lokalt Codex-konto för att granska förslag.",
+  "4434277f3bf76d5b": "Servern kontrollerar tavlan även när du stänger T3. Modellen får ärendeuppgifter och relevanta utdrag från valda källor. Ingenting publiceras eller ändras.",
   "0947ab13580d61db": "Låt appen vara ansluten. Den delar korta utdrag från upp till sex aktuella trådar per projekt med botens server. Modellen får relevanta utdrag och uppgifter om ärenden. Inget publiceras eller ändras.",
   "9e69766fa46e2c40": "Ny e-post upptäcks utan AI. Korta utdrag skickas till den valda modellen vid granskning. Inga meddelanden skickas eller markeras som lästa.",
   "e693d38ce7e50800": "Brådskande förfrågningar går först. Övrig e-post samlas i ungefär tio minuter. Botens konton delar en gräns på högst fyra automatiska granskningar per timme.",
@@ -10937,6 +10957,18 @@
   "2af34ab5b17d84bc": "Meddelanden väntar tills du startar en granskning.",
   "57886ae9c159ba86": "Behöver åtgärdas",
   "763c9423e0d67b01": "Hanterade",
+  "718fd54d081fa7fa": "Arbeta med ärendet",
+  "2513cb412902369a": "Min tråd",
+  "be20e09b2cfa42f5": "Tavlans arbetsyta",
+  "f7068768fdf3e96b": "Länkade trådar",
+  "9a7b3c8723394389": "Arbeta med ärendet",
+  "6e2b5280867e4282": "Min tråd",
+  "fca469184e4fdc7b": "Tavlans arbetsyta",
+  "eedf7e42fdfb8157": "Anslut en leverantör för att börja.",
+  "98c290ffe2f44db1": "Granska ärende",
+  "aed763efb0a6d555": "Ny tråd",
+  "9adc471b1eea1b49": "Alla objekt",
+  "7b0aa21dde485b57": "Öppna",
   "1fc00bbdb4cb38b0": "En bot har hittat något att granska",
   "13ec175d5e814617": "En förfrågan i Slack kräver din uppmärksamhet",
   "933d33f64c6aaa41": "Visa förfrågan",
@@ -11800,6 +11832,9 @@
   "924e0352121dc0b3": "Ta bort länk",
   "e544353b2d8a5979": "Öppnar…",
   "b6363a52eb8619d8": "Botar",
+  "9e0e71048f2e77ca": "Arkiverad",
+  "661d616d3e485d85": "Ta bort från tavlan",
+  "a7e790531e1a272b": "Om du tar bort boten pausas dess bevakning av den här tavlan. Övriga bevakningar fortsätter.",
   "a20d4ac06eee75ea": "Anslut till en server med botar aktiverade.",
   "d0cb3b1f8665e7a0": "Du behöver behörighet att hantera trådar på den här servern.",
   "8e537622505ef7e5": "Läser in botar…",
@@ -11941,6 +11976,7 @@
   "8bd64658c68c661b": [["used"], " av ", ["limit"], " automatiska granskningar · 24 h"],
   "a1837e8970bd115d": [["count"], " token"],
   "b7bb5680fa3c25f7": "Här visas förslag på ändringar och avvikelser med källor.",
+  "e05682fd36bc217f": "Slack",
   "8ac7383058617d75": "Tillgänglig",
   "4e2581faaf504db5": "Kontrollerar reläets status",
   "26f1c8878ff5e122": "Lägger till…",
@@ -12976,14 +13012,21 @@
   "db66342cff57403d": ["Start ", ["date"]],
   "68c35cef1da76ccb": ["Kandidat ", ["name"]],
   "415495b970798eec": ["Överordnat #", ["number"]],
+  "ee79e9a88f5e8b1c": "Ingen status",
   "10c7f8d2fec3395d": "Granska ärende",
   "a78169384cbf25a5": "Granskningsdatum",
   "3d09a0b09a4f6800": "Nyligen uppdaterade",
   "b844b54d488e58a0": "Kontrollerar GitHub…",
   "e8667e6d72f788b3": "Visar de första 500 projektposterna.",
   "3e68352e1e1358e3": "Inga matchande poster.",
+  "00a52c71aa818e6e": "Objektet finns inte längre på tavlan.",
   "a94f4f487f873c7c": "Utkast",
   "987796c2241442d7": "Stängt",
+  "204167c06dc9fb6e": "Status",
+  "40d809e7d671b98b": "Ingen status",
+  "ce7b7ce9e030ee14": "Uppdatera i GitHub",
+  "19b8c61eefe93199": "Statusen ändrades medan du redigerade. Kontrollera aktuell status och välj igen.",
+  "2448bc8a8b9ecf71": "Förslag från botar",
   "c55b78e95e1d2c80": "Granska ärendet och kommentarerna. Sammanfatta ändringar, granskningsdatum, öppna frågor och förslag på nästa steg här. Publicera eller ändra ingenting.",
   "b09ad1ea73a1d76c": "Nyaste",
   "ee07a37a7d4fa36f": "Nästa sida misslyckades.",
@@ -13707,7 +13750,17 @@
   "ec4bf0bce12d6b9c": "Länkar...",
   "3e42814d5a07cf27": "Länka",
   "2fa87a620c5db1e0": "Länka pull request",
-  "d623762e04508b76": [{ "i": 1, "v": "v" }, " vill merga in i ", { "i": 2, "v": "v" }],
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " vill merga in i ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0c29d9cc83d6b7a4": "Kunde inte spara underhållaråtkomst",
   "0132728080519974": [
     "Kunde inte kopiera länken till ",
@@ -15359,7 +15412,14 @@
   "90084d8fffa782d8": "Länkad av dig",
   "d7ed527e069220cf": "Skapad från den här tråden",
   "8f6d43742110dd63": "Länkad av agenten",
-  "a3d03da7c8b9912e": ["länkad", " ", { "i": 1, "v": "v" }],
+  "a3d03da7c8b9912e": [
+    "länkad",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3b86a20ad2f01d95": "Hittad i stacken",
   "edd5611a96a67013": "Avfärdad",
   "3d6039f3e56f6448": "Väntar på värdens status",
@@ -15391,10 +15451,24 @@
   "5f029a6440de2840": "Länkade objekt är inte tillgängliga",
   "f4c3f09d10b451b3": "Trådens miljö är inte tillgänglig.",
   "d2645d42c8609ac7": [
-    ["count", "plural", { "one": [["count"], " länkad"], "other": [["count"], " länkade"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " länkad"],
+        "other": [["count"], " länkade"]
+      }
+    ]
   ],
   "5b244ccb8a5d771e": [
-    ["count", "plural", { "one": [["count"], " öppen"], "other": [["count"], " öppna"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " öppen"],
+        "other": [["count"], " öppna"]
+      }
+    ]
   ],
   "106c1bf3308a8c33": "Bevakar: agenten vaknar när kontrollerna är klara, någon kommenterar eller grenen får konflikter",
   "15a560968264b0ed": "Öppna",
@@ -16083,7 +16157,16 @@
   "e05df18a60c4310e": "Delad policy",
   "1a242d5421628927": "Styr om bakgrundsarbete får köras efter att ett prenumererat intervall har utlösts.",
   "77fdf9a4e5c0285d": "Uppdatera status för fjärrgrenar i bakgrunden.",
-  "f611fca39aa67e8f": [["count", "plural", { "one": "sekund", "other": "sekunder" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "sekund",
+        "other": "sekunder"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "Intervall för leverantörshälsa",
   "bae66b38e31db722": "Uppdatera leverantörernas tillgänglighet, versioner och autentiseringsstatus. Uppdateringar av modellkatalogen följer leverantörens uppdateringskontroller.",
   "4105164e21ea3baf": "Strömövervakning av värd",
@@ -18041,6 +18124,8 @@
   "111a44209dc6e701": "Ta bort",
   "daafb41c2b3c066f": "I arbetsytefilen",
   "2c5c798252f91fdc": "Lägg till",
+  "40d4d718f7ba614e": "Hantera botar",
+  "0f5b427987aa98b9": "Utkast",
   "7e4d1ce9725c2327": "Spåra ett repo eller en mapp var som helst på projektets dator.",
   "477d4252dc7c3df4": "Mappsökväg",
   "d00aa47a947923ee": "Läser in mappar…",
@@ -18832,9 +18917,29 @@
   "916cac37cfe13e64": "Det går inte att ångra.",
   "b0526919863fa87e": "Kunde inte uppdatera den schemalagda uppgiften",
   "93efe2d31392f93f": "Pausad",
+  "f1f55521bea76543": "Tavla",
   "11bc4ae91e0f7ed8": "Bot arkiverad",
+  "49338eaf60e26202": "Lägg till en bot",
+  "af45464416d9bf22": "När du lägger till en bot får den åtkomst till tavlan. Bevakningen börjar först när du väljer källor och startar den.",
   "fc45ea6fd35f660f": "Schemalägg kontroll",
   "1c5c9c9f9ad34439": "Välj miljö",
+  "8bd7c4a230951341": "Tavla",
+  "040d590f076e91c7": "Välj tavla",
+  "fc2edf7140b6543d": "Öppna i GitHub",
+  "63695b3aa12c17f2": "Inställningar för tavlan",
+  "48f4d843a058a235": "Lägg till tavla",
+  "4048c10ba1ec4752": "Tavlan är inte tillgänglig",
+  "257ca80fa6d06cdc": "Lägg till ett GitHub-projekt",
+  "b3f81a8594f33789": "Arkivera tavlan?",
+  "56424ffbd990bc59": "Arkiverade tavlor",
+  "deef44354b4933f0": "Tavlans namn",
+  "4fe08c891525fa88": "GitHub-projektets URL",
+  "171e192c0137504b": "Arkivera tavla",
+  "38cff4f1fa314e4a": "Återställ",
+  "85409ca587990be9": "Öppna tavla",
+  "dbcec9874945a3ca": "Kontrollerar GitHub…",
+  "25ea09cd62637cca": "Tavlor",
+  "49f5f6e12db7f579": "Anslut till en server där tavlor är aktiverade.",
   "f818531ccfe9ab05": "Det gick inte att läsa Slack. Kontrollera Codex-anslutningen och åtkomsten till kanalen.",
   "426df1de18b74783": "Kunde inte spara boten",
   "03027d58fe8e299a": "Botar",
@@ -21539,6 +21644,7 @@
   "2fbd421139ce3c29": "Gå tillbaka",
   "c4828c33d09ed09c": "Gå framåt",
   "18600b36873c0a35": "T3 Code start",
+  "f694b45839e78371": "Tavlor",
   "aba2fe3ecdb4e1ed": [
     [
       "count",

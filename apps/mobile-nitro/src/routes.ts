@@ -267,6 +267,7 @@ export type DetailRoutes = AddProjectRoutes & {
     readonly label: string;
     readonly title?: string;
   };
+  Boards: undefined;
   Issue: {
     readonly environmentId: EnvironmentId;
     readonly projectId: ProjectId;

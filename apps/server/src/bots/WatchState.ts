@@ -6,6 +6,7 @@ import {
   BotWatchConfig,
   BotWatchStatus,
   GmailMessageId,
+  projectBoardId,
 } from "@t3tools/contracts";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as Effect from "effect/Effect";
@@ -62,6 +63,10 @@ const Watch = Schema.Struct({
 });
 export type Watch = typeof Watch.Type;
 
+export function watchBoard(config: BotWatchConfig) {
+  return config.kind === "project" ? projectBoardId(config.githubProject) : undefined;
+}
+
 export function followUps(watch: Watch) {
   return watch.config.kind === "project"
     ? FollowUps.pending(watch.compared ?? [])
@@ -103,7 +108,11 @@ export const make = Effect.fn("WatchState.make")(function* () {
       Effect.mapError(BotError.wrap("configuration")),
     );
     const watches = yield* decode(contents).pipe(Effect.mapError(BotError.wrap("configuration")));
-    if (new Set(watches.map((w) => w.botId)).size !== watches.length)
+    if (
+      new Set(watches.map((w) => w.watchId)).size !== watches.length ||
+      new Set(watches.map((w) => `${w.botId}:${watchBoard(w.config) ?? "gmail"}`)).size !==
+        watches.length
+    )
       return yield* new BotError({ reason: "configuration" });
     return watches;
   });

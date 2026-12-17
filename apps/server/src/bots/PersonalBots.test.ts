@@ -3,6 +3,8 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   BotError,
   BotGmailAddresses,
+  projectBoardId,
+  projectBoardUrl,
   type BotProjectItem,
   ProjectId,
   ProviderInstanceId,
@@ -13,6 +15,12 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import * as Deferred from "effect/Deferred";
+import * as Fiber from "effect/Fiber";
+import * as Stream from "effect/Stream";
+import { ChildProcessSpawner } from "effect/process";
+import * as ProcessRunner from "../processRunner.ts";
+import * as GitHubProjects from "./GitHubProjects.ts";
 import * as ServerConfig from "../config.ts";
 import * as BotStore from "./BotStore.ts";
 import { needsReview, projectReviewDetails } from "./PersonalBots.ts";
@@ -40,6 +48,66 @@ const thread = {
 };
 
 describe("Bot scope", () => {
+  it.effect(
+    "keeps a shared project after archiving or detaching its original bot without rejoining it on restart",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* BotStore.makeWriter();
+        const url = projectBoardUrl(
+          " https://github.com/orgs/Example/projects/7/views/2?filter=test#x ",
+        );
+        const boardId = projectBoardId(url);
+        const legacy = { ...mail, githubProject: url, archived: true };
+        const second = { ...other, githubProject: url.toLowerCase() };
+        const profiles = [legacy, second];
+        yield* store.save({ profiles, threads: [] });
+        const [board] = (yield* store.read()).boards;
+        assert.deepEqual(board, {
+          id: boardId,
+          name: mail.name,
+          githubProject: url,
+          botIds: [mail.id, other.id],
+        });
+        const saved = { ...board!, name: "Release", botIds: [second.id] };
+        const scoped = {
+          ...thread,
+          boardId,
+          botId: second.id,
+          revision: BotStore.scopeRevision(second),
+          issueUrl: "https://github.com/example/shop/issues/42",
+        };
+        yield* store.save({ profiles, boards: [saved], threads: [scoped] });
+        const restored = yield* BotStore.makeWriter();
+        const [directory] = yield* restored.directory.pipe(Stream.take(1), Stream.runCollect);
+        assert.deepEqual(directory?.boards, [saved]);
+        assert.notInclude(JSON.stringify(directory), other.gmail);
+        const bound = () => restored.binding(scoped.threadId, scoped.projectId);
+        const context = BotStore.botContext(yield* bound());
+        assert.include(context, url);
+        assert.notInclude(context, other.gmail);
+        yield* restored.save({ profiles, boards: [{ ...saved, botIds: [] }], threads: [scoped] });
+        assert.equal((yield* bound().pipe(Effect.flip)).reason, "scope");
+        assert.deepEqual((yield* restored.read()).boards[0]?.botIds, []);
+        const { boardId: _board, ...legacyIssue } = scoped;
+        const { issueUrl: _issue, ...inbox } = legacyIssue;
+        yield* restored.save({
+          profiles,
+          boards: [{ ...saved, botIds: [] }],
+          threads: [legacyIssue],
+        });
+        assert.equal((yield* bound().pipe(Effect.flip)).reason, "scope");
+        yield* restored.save({ profiles, boards: [{ ...saved, botIds: [] }], threads: [inbox] });
+        const remaining = BotStore.botContext(yield* bound());
+        assert.include(remaining, other.gmail);
+        assert.notInclude(remaining, "github.com");
+      }).pipe(
+        Effect.provide(
+          ServerConfig.layerTest(".", { prefix: "t3-boards-" }).pipe(
+            Layer.provideMerge(NodeServices.layer),
+          ),
+        ),
+      ),
+  );
   it.effect(
     "loads just this bot's current notes across turns and rejects changes to the source or project",
     () =>
@@ -135,6 +203,113 @@ describe("GitHub Project checks", () => {
     target: "2026-12-17",
   };
   const previous = { lastRunAt: "2026-12-15T14:45:00Z", lastRunStatus: "succeeded" } as const;
+  it.effect(
+    "shares confirmed moves and rejects stale or unknown columns before any GitHub write",
+    () => {
+      const url = "https://github.com/orgs/example/projects/2";
+      const input = {
+        boardId: projectBoardId(url),
+        itemId: item.id,
+        previous: "Todo",
+        status: "Done",
+      };
+      let status: string | null = "Todo";
+      let allowed = true;
+      const writes: string[] = [];
+      const option = { id: "opt", name: "Done", color: "GREEN" };
+      const runner = Layer.succeed(ProcessRunner.ProcessRunner, {
+        run: ({ command, stdin }) =>
+          Effect.sync(() => {
+            assert.equal(command, "gh");
+            const request = String(stdin);
+            const row = () => ({
+              id: item.id,
+              updatedAt: item.updatedAt,
+              status: status ? { name: status } : null,
+            });
+            const result = () => {
+              if (request.includes("mutation BoardStatus")) {
+                writes.push(request);
+                status = request.includes("clearProjectV2ItemFieldValue") ? null : "Done";
+                return { change: { projectV2Item: row() } };
+              }
+              return {
+                owner: {
+                  projectV2: {
+                    id: "prj",
+                    title: "Launch",
+                    viewerCanUpdate: allowed,
+                    field: {
+                      id: "field",
+                      options: [{ ...option, id: "todo", name: "Todo" }, option],
+                    },
+                    items: {
+                      pageInfo: { hasNextPage: false, endCursor: null },
+                      nodes: [
+                        {
+                          ...row(),
+                          isArchived: false,
+                          start: null,
+                          target: null,
+                          candidate: null,
+                          content: {
+                            __typename: "DraftIssue",
+                            title: item.title,
+                            updatedAt: item.updatedAt,
+                          },
+                        },
+                      ],
+                    },
+                  },
+                },
+              };
+            };
+            return {
+              code: ChildProcessSpawner.ExitCode(0),
+              stderr: "",
+              timedOut: false,
+              stdout: JSON.stringify({ data: result() }),
+              stdoutTruncated: false,
+              stderrTruncated: false,
+              stdoutInvalidUtf8: false,
+              stderrInvalidUtf8: false,
+            };
+          }),
+      });
+      return Effect.gen(function* () {
+        const github = yield* GitHubProjects.GitHubProjects;
+        const ready = yield* Deferred.make<void>();
+        const listener = yield* github.observe(url).pipe(
+          Stream.tap(() => Deferred.succeed(ready, undefined)),
+          Stream.map((s) => s.items[0]?.status),
+          Stream.changes,
+          Stream.take(3),
+          Stream.runCollect,
+          Effect.forkChild,
+        );
+        yield* Deferred.await(ready);
+        const reject = (change: typeof input) =>
+          github.setStatus(url, change).pipe(
+            Effect.flip,
+            Effect.map((e) => e.reason),
+          );
+        assert.equal(yield* reject({ ...input, status: "Unknown" }), "conflict");
+        allowed = false;
+        assert.equal(yield* reject(input), "status");
+        assert.isEmpty(writes);
+        allowed = true;
+        yield* github.setStatus(url, input);
+        assert.equal(yield* reject(input), "conflict");
+        assert.lengthOf(writes, 1);
+        assert.include(writes[0]!, '"option":"opt"');
+        assert.equal((yield* github.read(url, true)).items[0]?.status, "Done");
+        yield* github.setStatus(url, { ...input, previous: "Done", status: null });
+        assert.include(writes[1]!, "clearProjectV2ItemFieldValue");
+        assert.deepEqual(yield* Fiber.join(listener), ["Todo", "Done", null]);
+      }).pipe(Effect.provide(GitHubProjects.layer.pipe(Layer.provide(runner))));
+    },
+  );
+
   it("uses local calendar days for reminders and still picks up later issue changes", () => {
     const sameDay = { ...previous, lastRunAt: "2026-12-15T15:05:00Z" };
     assert.isTrue(needsReview(item, previous, now));

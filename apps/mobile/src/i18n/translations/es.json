@@ -72,6 +72,7 @@
   "84b2622c626d0b01": "Trabajo del subagente",
   "b66171431b1948db": "Organizar hilos",
   "39727ba5f67a4a40": ["Hilo en ", ["label"]],
+  "f694b45839e78371": "Tableros",
   "92e0c20d16914811": "Etiquetas",
   "d37430d49c7b81e2": "Asignados",
   "2ed828f101ee52bf": "Filtrar por etiqueta",
@@ -897,6 +898,8 @@
   "9d4dd7d1d3c2c1bf": "Issues no disponibles",
   "129754340233135d": "Actualiza el servidor de T3 Code del entorno para explorar issues.",
   "a20baba0c6f9c47f": "Conectar un entorno",
+  "f1ea605d4b181082": "Necesitas permiso para gestionar hilos en este servidor.",
+  "64e0a9e03334af08": "Añade un proyecto de GitHub en Tableros desde la web o la aplicación de escritorio.",
   "6302509a41c43566": "Añade un entorno en Ajustes para explorar sus issues.",
   "ee07a37a7d4fa36f": "No se pudo cargar la página siguiente.",
   "72676bb6ee0259c2": "Estado",
@@ -1540,6 +1543,7 @@
   "aab252b6f21fd9e3": "Editar",
   "a23adc330fb9a3a3": "Mostrar menos",
   "c269e209043238c5": "Mostrar más",
+  "539afe041011431c": "Abrir proyecto en GitHub",
   "9ff8fea51677383d": "Comprobaciones completadas",
   "157fff4c984665e4": "Comprobaciones con fallos",
   "e4069c27c3532b77": "Comprobaciones en curso",
@@ -3670,6 +3674,7 @@
   "8deda35b623b297e": "Solo lectura. Estos subagentes no pueden recibir mensajes.",
   "660d4592c4e9501d": "El proveedor no tiene registro de qué subagentes inició esta llamada.",
   "91d4bb5c268624f3": "Actualizar",
+  "03027d58fe8e299a": "Bots",
   "c2c58c0234355f79": "Subagente",
   "19706e06b349f9c3": "No se muestran los pasos anteriores.",
   "31534e5a9b2104e4": "Aún no hay transcripción.",
@@ -8071,7 +8076,13 @@
   "82aeb2358dc16045": ["Esperando a ", ["groups"]],
   "1bd9dfcadea4c554": ["Ejecutando ", ["groups"]],
   "5caab9cd43475707": ["Esperándote · ", ["kind"]],
-  "ece450a743ee54dc": ["Esperándote · ", { "i": 1, "v": "v" }],
+  "ece450a743ee54dc": [
+    "Esperándote · ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3e1325a7c4923f84": "Te necesita",
   "94d9357656f20c22": ["Esperándote · ", ["tasks"]],
   "d0a56145cb89b208": "Esperando a un subagente",
@@ -11399,6 +11410,17 @@
   "002002033d8524aa": ["Se quitará «", ["title"], "»."],
   "1abf6226cbbaa6cb": "Descartar",
   "12a912f709be37d3": "No se pudo quitar la tarea pendiente.",
+  "969c6dfdfacd5f51": "Requiere atención",
+  "577adf11a74c3b7f": "No hay elementos coincidentes.",
+  "e466e4e3fce52899": "Se muestran los primeros 500 elementos del proyecto.",
+  "ee79e9a88f5e8b1c": "Sin estado",
+  "0f5b427987aa98b9": "Borrador",
+  "fc2edf7140b6543d": "Abrir en GitHub",
+  "f2e97dffd6828aae": "Actualizar GitHub",
+  "9f25feb90583ab95": "Reabrir",
+  "b4e7eace185ea5cc": "Marcar como atendido",
+  "a33622b911f05719": "Conectar un entorno",
+  "d0cb3b1f8665e7a0": "Necesitas permiso para gestionar hilos en este servidor.",
   "6a66deb361123960": "Publicando comentario",
   "75a44bdd14d5f8f2": "Comentar",
   "77a81425efc4d055": "Visibilidad del comentario",
@@ -12566,6 +12588,11 @@
   "8aecbd38f1facf71": "Aprueba el acceso en tu navegador. Después abrirá una página que puede no cargar: copia la dirección de esa página y pégala aquí.",
   "4740c38b2edd194d": "Solo lectura. Estos subagentes no pueden recibir mensajes.",
   "5a0125dd9241cdec": "Cargando…",
+  "7156555eb4ea180c": "Añade un proyecto de GitHub en Tableros desde la web o la aplicación de escritorio.",
+  "b6363a52eb8619d8": "Bots",
+  "3e68352e1e1358e3": "No hay elementos coincidentes.",
+  "e8667e6d72f788b3": "Se muestran los primeros 500 elementos del proyecto.",
+  "987796c2241442d7": "Cerrada",
   "292cccd1075abd6e": "El proveedor no tiene registro de qué subagentes inició esta llamada.",
   "9c1ae7fa9c9b2d0d": "No se muestran los pasos anteriores.",
   "19074843c7d134dc": "Aún no hay transcripción.",
@@ -13625,7 +13652,14 @@
   "9f93cd2411723c4a": "Mantén pulsado un hilo. Elige «Más» → «Añadir al grupo» o, si ya está agrupado, «Más» → «Grupo». Las bifurcaciones y los hilos iniciados por el agente se añaden automáticamente. Los subagentes quedan aparte.",
   "3842b7c563d94e76": "Mantén pulsado un hilo. En «Más» y luego «Organizar» si aparece, elige «Añadir al grupo» o «Mover al grupo». Las bifurcaciones y los hilos iniciados por el agente se añaden automáticamente. Los subagentes quedan aparte.",
   "47cd1f3aafc890ef": [
-    ["count", "plural", { "one": [["shown"], " hilo"], "other": [["shown"], " hilos"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["shown"], " hilo"],
+        "other": [["shown"], " hilos"]
+      }
+    ]
   ],
   "5ca008b1629ffacb": ["Pull requests: ", ["count"]],
   "3e9a8eef15d24479": "Muestra los hilos del grupo.",

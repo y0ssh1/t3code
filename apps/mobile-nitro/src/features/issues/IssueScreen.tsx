@@ -1,8 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
+import { issueThreadLabels } from "@t3tools/client-runtime/state/boards";
 import { createIssueCommentPager } from "@t3tools/client-runtime/state/issues";
 import { executeAtomQuery, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type {
+  EnvironmentId,
+  ThreadIssueKey,
   IssueActor,
   IssueComment,
   IssueDetail,
@@ -459,22 +462,24 @@ function LinkedPullRequests(props: Rows["linkedPullRequests"]) {
 
 /** The threads this issue is linked to, most recently active first; hidden while there are none. */
 function LinkedThreads(props: Rows["linkedThreads"]) {
+  const { params } = useIssueContext();
+  const { environmentId, input } = issueTarget(params);
+  return (
+    <IssueThreadLinks environmentId={environmentId} input={{ ...input, host: props.detail.host }} />
+  );
+}
+
+export function IssueThreadLinks({
+  environmentId,
+  input,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly input: ThreadIssueKey;
+}) {
   const m = useMessages();
   const theme = useTheme();
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
-  const { params } = useIssueContext();
-  const { environmentId, input } = issueTarget(params);
-  const relations = useAtomValue(
-    issues.linkedThreads({
-      environmentId,
-      input: {
-        tracker: input.tracker,
-        host: props.detail.host,
-        scope: input.scope,
-        key: input.key,
-      },
-    }),
-  );
+  const relations = useAtomValue(issues.linkedThreads({ environmentId, input }));
   const projects = useAtomValue(environmentProjects.projectsAtom);
   // The trial hides no thread tags, so every linked thread is shown.
   const threads = AsyncResult.getOrElse(relations, () => null)?.threads ?? [];
@@ -482,7 +487,7 @@ function LinkedThreads(props: Rows["linkedThreads"]) {
   return (
     <View layout={{ gap: 8, paddingBottom: 20 }}>
       <SectionHeading title={m(msg("Linked threads"))} />
-      {threads.map((thread) => {
+      {issueThreadLabels(threads).map((thread) => {
         const title = thread.title || m(msg("Untitled thread"));
         return (
           <LinkCard

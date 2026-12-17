@@ -233,6 +233,7 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   mcpHostedApproval: Schema.optionalKey(Schema.Boolean),
   /** Server answers server.prepareTriage. */
   triage: Schema.optionalKey(Schema.Boolean),
+  projectBoards: Schema.optionalKey(Schema.Boolean),
   personalBots: Schema.optionalKey(Schema.Boolean),
   botGmailAccounts: Schema.optionalKey(Schema.Boolean),
   botSlackApps: Schema.optionalKey(Schema.Boolean),

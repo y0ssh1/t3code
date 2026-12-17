@@ -6576,6 +6576,7 @@
   "a98430e73239726f": "Add project",
   "5e80a98bcdfca4b7": "Open WSL folder",
   "62b66356b58cb841": "Open pull requests",
+  "535ab7efa161c72f": "Open boards",
   "b965d3764623339a": "Open bots",
   "6e63446be265174c": "Open issues",
   "c239ef746faef305": "Use T3 Code in another app (MCP)",
@@ -8247,7 +8248,11 @@
           [
             "term",
             "select",
-            { "cr": "change request", "mr": "merge request", "other": "pull request" }
+            {
+              "cr": "change request",
+              "mr": "merge request",
+              "other": "pull request"
+            }
           ]
         ],
         "other": [
@@ -8256,7 +8261,11 @@
           [
             "term",
             "select",
-            { "cr": "change requests", "mr": "merge requests", "other": "pull requests" }
+            {
+              "cr": "change requests",
+              "mr": "merge requests",
+              "other": "pull requests"
+            }
           ]
         ]
       }
@@ -9241,6 +9250,8 @@
   "8a14afafd0d9a168": "Refresh project",
   "a548771380877e28": "Find by title, status or candidate",
   "79143dd241081435": "Filter project items",
+  "0329976d38342cac": "Board view",
+  "15f5f03f58a86ce7": "List view",
   "97f204a836c05a1d": "Sort project items",
   "126b310d35c3bebc": "Check this bot's sources for new information. Report what needs attention and suggest next steps here. Do not send or change anything.",
   "e8911bafd56d2b42": "The bot source changed. Start a new request.",
@@ -10065,7 +10076,13 @@
   "d567966a45ff32be": "Subagent work",
   "4740c38b2edd194d": "Read only. These subagents cannot take messages.",
   "5a0125dd9241cdec": "Loading…",
+  "77f09bf9579aa93a": "Track issues here and invite bots to review them with you.",
+  "50c976450ade8d75": "Add board",
+  "18a441a40cb4fc37": "Archived boards",
+  "7dd4f48d0bf7a3d5": "This pauses the board’s watches. GitHub issues and T3 threads stay intact. You can restore the board later.",
+  "0ea313a76fa57ccd": "Archive board",
   "55e7c340be527e0c": "Not watching",
+  "ea0bb6a06c1d3270": "Choose what this bot checks and how often it can review issues.",
   "cebdb262d988469c": "Check for gaps between issues, T3 conversations and email.",
   "7f1360aa26b43dae": "Get suggestions when new mail needs your attention.",
   "c68f5ae89a9a5fbc": "Watch Gmail",
@@ -10082,10 +10099,13 @@
   "51165fc9fb55fced": "Gmail accounts (optional)",
   "5b4e100bf1ecb304": "Loading accounts…",
   "0ddc2baa60892ba7": "No connected Gmail accounts. You can continue without email.",
+  "181bb054dc19c7f7": "Choose which sources to compare with open issues. You can also check review dates alone.",
   "370e57041dce340c": "Compare open issues with recent conversations and optional email. Choose the sources this bot can use.",
+  "629b0901b6bf7e4d": "Include this bot’s unresolved Slack requests",
   "9aa391c4d2fe8a7d": "Up to 50 messages from the last 14 days per selected account. Accounts are reviewed separately.",
   "32875d7218043718": "Only new mail in checked accounts is considered. Each account is reviewed separately.",
   "7791f4dab38613c8": "Connect a local Codex account to review findings.",
+  "4434277f3bf76d5b": "The server checks the board even when you close T3. The model receives issue details and relevant excerpts from selected sources. Nothing is posted or changed.",
   "0947ab13580d61db": "Keep this client connected. It shares short excerpts from up to six recent threads per project with the bot server. The model receives relevant excerpts and issue details. Nothing is posted or changed.",
   "9e69766fa46e2c40": "New mail is detected without AI. Reviews send short excerpts to the selected model. No messages are sent or marked as read.",
   "e693d38ce7e50800": "Urgent requests take priority. Other mail is grouped for about 10 minutes. The bot shares one limit across accounts, with at most four automatic reviews per hour.",
@@ -10807,6 +10827,18 @@
   "2af34ab5b17d84bc": "Messages wait until you start a review.",
   "57886ae9c159ba86": "Needs attention",
   "763c9423e0d67b01": "Handled",
+  "718fd54d081fa7fa": "Work on this issue",
+  "2513cb412902369a": "My thread",
+  "be20e09b2cfa42f5": "Board workspace",
+  "f7068768fdf3e96b": "Linked threads",
+  "9a7b3c8723394389": "Work on this issue",
+  "6e2b5280867e4282": "My thread",
+  "fca469184e4fdc7b": "Board workspace",
+  "eedf7e42fdfb8157": "Connect a provider to start.",
+  "98c290ffe2f44db1": "Review issue",
+  "aed763efb0a6d555": "New thread",
+  "9adc471b1eea1b49": "All items",
+  "7b0aa21dde485b57": "Open",
   "1fc00bbdb4cb38b0": "A bot found something to review",
   "13ec175d5e814617": "A Slack request needs your attention",
   "933d33f64c6aaa41": "View request",
@@ -11658,6 +11690,9 @@
   "924e0352121dc0b3": "Unlink",
   "e544353b2d8a5979": "Opening…",
   "b6363a52eb8619d8": "Bots",
+  "9e0e71048f2e77ca": "Archived",
+  "661d616d3e485d85": "Remove from board",
+  "a7e790531e1a272b": "Removing this bot pauses its watch on this board. Other watches stay active.",
   "a20d4ac06eee75ea": "Connect to a server with bots enabled.",
   "d0cb3b1f8665e7a0": "You need permission to operate threads on this server.",
   "8e537622505ef7e5": "Loading bots…",
@@ -11799,6 +11834,7 @@
   "8bd64658c68c661b": [["used"], " of ", ["limit"], " automatic reviews · 24h"],
   "a1837e8970bd115d": [["count"], " tokens"],
   "b7bb5680fa3c25f7": "Suggested changes and discrepancies will appear here with their sources.",
+  "e05682fd36bc217f": "Slack",
   "8ac7383058617d75": "Available",
   "4e2581faaf504db5": "Checking relay status",
   "26f1c8878ff5e122": "Adding…",
@@ -12825,14 +12861,21 @@
   "db66342cff57403d": ["Start ", ["date"]],
   "68c35cef1da76ccb": ["Candidate ", ["name"]],
   "415495b970798eec": ["Parent #", ["number"]],
+  "ee79e9a88f5e8b1c": "No status",
   "10c7f8d2fec3395d": "Review issue",
   "a78169384cbf25a5": "Review date",
   "3d09a0b09a4f6800": "Recently updated",
   "b844b54d488e58a0": "Checking GitHub…",
   "e8667e6d72f788b3": "Showing the first 500 project items.",
   "3e68352e1e1358e3": "No matching items.",
+  "00a52c71aa818e6e": "This item is no longer on the board.",
   "a94f4f487f873c7c": "Draft",
   "987796c2241442d7": "Closed",
+  "204167c06dc9fb6e": "Status",
+  "40d809e7d671b98b": "No status",
+  "ce7b7ce9e030ee14": "Update GitHub",
+  "19b8c61eefe93199": "The status changed while you were editing. Check the latest status and choose again.",
+  "2448bc8a8b9ecf71": "Bot suggestions",
   "c55b78e95e1d2c80": "Review this issue and its comments. Report changes, the review date, open questions and proposed next steps here. Do not post or make changes.",
   "b09ad1ea73a1d76c": "Newest",
   "ee07a37a7d4fa36f": "The next page failed.",
@@ -13556,7 +13599,17 @@
   "ec4bf0bce12d6b9c": "Linking...",
   "3e42814d5a07cf27": "Link",
   "2fa87a620c5db1e0": "Link pull request",
-  "d623762e04508b76": [{ "i": 1, "v": "v" }, " wants to merge into ", { "i": 2, "v": "v" }],
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " wants to merge into ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0c29d9cc83d6b7a4": "Could not save maintainer access",
   "0132728080519974": [
     "Failed to copy ",
@@ -15230,7 +15283,14 @@
   "90084d8fffa782d8": "Linked by you",
   "d7ed527e069220cf": "Created from this thread",
   "8f6d43742110dd63": "Linked by the agent",
-  "a3d03da7c8b9912e": ["linked", " ", { "i": 1, "v": "v" }],
+  "a3d03da7c8b9912e": [
+    "linked",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3b86a20ad2f01d95": "Found in the stack",
   "edd5611a96a67013": "Dismissed",
   "3d6039f3e56f6448": "Waiting for host state",
@@ -15262,10 +15322,24 @@
   "5f029a6440de2840": "Linked items unavailable",
   "f4c3f09d10b451b3": "The thread's environment is not available.",
   "d2645d42c8609ac7": [
-    ["count", "plural", { "one": [["count"], " linked"], "other": [["count"], " linked"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " linked"],
+        "other": [["count"], " linked"]
+      }
+    ]
   ],
   "5b244ccb8a5d771e": [
-    ["count", "plural", { "one": [["count"], " open"], "other": [["count"], " open"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " open"],
+        "other": [["count"], " open"]
+      }
+    ]
   ],
   "106c1bf3308a8c33": "Watching: the agent wakes when checks finish, someone comments, or the branch conflicts",
   "15a560968264b0ed": "Open",
@@ -15963,7 +16037,16 @@
   "e05df18a60c4310e": "Shared policy",
   "1a242d5421628927": "Controls whether background work may run after a subscribed interval fires.",
   "77fdf9a4e5c0285d": "Refresh remote branch status in the background.",
-  "f611fca39aa67e8f": [["count", "plural", { "one": "second", "other": "seconds" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "second",
+        "other": "seconds"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "Provider health interval",
   "bae66b38e31db722": "Refresh provider availability, versions, and auth state. Model catalog updates follow Provider update checks.",
   "4105164e21ea3baf": "Host power monitor",
@@ -17926,6 +18009,8 @@
   "111a44209dc6e701": "Remove",
   "daafb41c2b3c066f": "In workspace file",
   "2c5c798252f91fdc": "Add",
+  "40d4d718f7ba614e": "Manage bots",
+  "0f5b427987aa98b9": "Draft",
   "7e4d1ce9725c2327": "Track a repository or folder anywhere on this project's machine.",
   "477d4252dc7c3df4": "Folder path",
   "d00aa47a947923ee": "Loading folders…",
@@ -18714,9 +18799,29 @@
   "916cac37cfe13e64": "This cannot be undone.",
   "b0526919863fa87e": "Could not update scheduled task",
   "93efe2d31392f93f": "Paused",
+  "f1f55521bea76543": "Board",
   "11bc4ae91e0f7ed8": "Bot archived",
+  "49338eaf60e26202": "Add a bot",
+  "af45464416d9bf22": "Adding a bot gives it access to this board. Watching starts only when you choose sources and start a watch.",
   "fc45ea6fd35f660f": "Schedule a check",
   "1c5c9c9f9ad34439": "Select environment",
+  "8bd7c4a230951341": "Board",
+  "040d590f076e91c7": "Select board",
+  "fc2edf7140b6543d": "Open in GitHub",
+  "63695b3aa12c17f2": "Board settings",
+  "48f4d843a058a235": "Add board",
+  "4048c10ba1ec4752": "Board unavailable",
+  "257ca80fa6d06cdc": "Add a GitHub Project",
+  "b3f81a8594f33789": "Archive board?",
+  "56424ffbd990bc59": "Archived boards",
+  "deef44354b4933f0": "Board name",
+  "4fe08c891525fa88": "GitHub Project URL",
+  "171e192c0137504b": "Archive board",
+  "38cff4f1fa314e4a": "Restore",
+  "85409ca587990be9": "Open board",
+  "dbcec9874945a3ca": "Checking GitHub…",
+  "25ea09cd62637cca": "Boards",
+  "49f5f6e12db7f579": "Connect to a server with boards enabled.",
   "f818531ccfe9ab05": "Could not read Slack. Check the Codex connection and channel access.",
   "426df1de18b74783": "Could not save bot",
   "03027d58fe8e299a": "Bots",
@@ -21379,6 +21484,7 @@
   "2fbd421139ce3c29": "Go back",
   "c4828c33d09ed09c": "Go forward",
   "18600b36873c0a35": "T3 Code home",
+  "f694b45839e78371": "Boards",
   "aba2fe3ecdb4e1ed": [
     [
       "count",

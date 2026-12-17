@@ -72,6 +72,7 @@
   "84b2622c626d0b01": "Subagentarbete",
   "b66171431b1948db": "Ordna trådar",
   "39727ba5f67a4a40": ["Tråd på ", ["label"]],
+  "f694b45839e78371": "Tavlor",
   "92e0c20d16914811": "Etiketter",
   "d37430d49c7b81e2": "Tilldelade",
   "2ed828f101ee52bf": "Filtrera efter etikett",
@@ -891,6 +892,8 @@
   "9d4dd7d1d3c2c1bf": "Ärenden är inte tillgängliga",
   "129754340233135d": "Uppdatera miljöns T3 Code-server för att bläddra bland ärenden.",
   "a20baba0c6f9c47f": "Anslut en miljö",
+  "f1ea605d4b181082": "Du behöver behörighet att hantera trådar på den här servern.",
+  "64e0a9e03334af08": "Lägg till ett GitHub-projekt under Tavlor på webben eller i skrivbordsappen.",
   "6302509a41c43566": "Lägg till en miljö i Inställningar för att bläddra bland dess ärenden.",
   "ee07a37a7d4fa36f": "Nästa sida misslyckades.",
   "72676bb6ee0259c2": "Status",
@@ -1530,6 +1533,7 @@
   "aab252b6f21fd9e3": "Redigera",
   "a23adc330fb9a3a3": "Visa mindre",
   "c269e209043238c5": "Visa mer",
+  "539afe041011431c": "Öppna projekt i GitHub",
   "9ff8fea51677383d": "Kontrollerna är klara",
   "157fff4c984665e4": "Kontroller misslyckas",
   "e4069c27c3532b77": "Kontrollerna körs",
@@ -3640,6 +3644,7 @@
   "8deda35b623b297e": "Endast läsning. De här subagenterna kan inte ta emot meddelanden.",
   "660d4592c4e9501d": "Leverantören har ingen uppgift om vilka subagenter det här anropet startade.",
   "91d4bb5c268624f3": "Uppdatera",
+  "03027d58fe8e299a": "Botar",
   "c2c58c0234355f79": "Subagent",
   "19706e06b349f9c3": "Tidigare steg visas inte.",
   "31534e5a9b2104e4": "Ingen transkription än.",
@@ -8004,7 +8009,13 @@
   "82aeb2358dc16045": ["Väntar på ", ["groups"]],
   "1bd9dfcadea4c554": ["Kör ", ["groups"]],
   "5caab9cd43475707": ["Väntar på dig · ", ["kind"]],
-  "ece450a743ee54dc": ["Väntar på dig · ", { "i": 1, "v": "v" }],
+  "ece450a743ee54dc": [
+    "Väntar på dig · ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3e1325a7c4923f84": "Behöver dig",
   "94d9357656f20c22": ["Väntar på dig · ", ["tasks"]],
   "d0a56145cb89b208": "Väntar på en subagent",
@@ -11308,6 +11319,17 @@
   "002002033d8524aa": ["”", ["title"], "” tas bort."],
   "1abf6226cbbaa6cb": "Kasta",
   "12a912f709be37d3": "Den väntande uppgiften kunde inte tas bort.",
+  "969c6dfdfacd5f51": "Kräver åtgärd",
+  "577adf11a74c3b7f": "Inga matchande objekt.",
+  "e466e4e3fce52899": "Visar de första 500 objekten i projektet.",
+  "ee79e9a88f5e8b1c": "Ingen status",
+  "0f5b427987aa98b9": "Utkast",
+  "fc2edf7140b6543d": "Öppna i GitHub",
+  "f2e97dffd6828aae": "Uppdatera i GitHub",
+  "9f25feb90583ab95": "Öppna igen",
+  "b4e7eace185ea5cc": "Markera som hanterat",
+  "a33622b911f05719": "Anslut en miljö",
+  "d0cb3b1f8665e7a0": "Du behöver behörighet att hantera trådar på den här servern.",
   "6a66deb361123960": "Publicerar kommentar",
   "75a44bdd14d5f8f2": "Kommentera",
   "77a81425efc4d055": "Kommentarens synlighet",
@@ -12457,6 +12479,11 @@
   "8aecbd38f1facf71": "Godkänn åtkomsten i webbläsaren. Den öppnar sedan en sida som kanske inte laddas: kopiera sidans adress och klistra in den här.",
   "4740c38b2edd194d": "Endast läsning. De här subagenterna kan inte ta emot meddelanden.",
   "5a0125dd9241cdec": "Läser in…",
+  "7156555eb4ea180c": "Lägg till ett GitHub-projekt under Tavlor på webben eller i skrivbordsappen.",
+  "b6363a52eb8619d8": "Botar",
+  "3e68352e1e1358e3": "Inga matchande objekt.",
+  "e8667e6d72f788b3": "Visar de första 500 objekten i projektet.",
+  "987796c2241442d7": "Stängt",
   "292cccd1075abd6e": "Leverantören har ingen uppgift om vilka subagenter det här anropet startade.",
   "9c1ae7fa9c9b2d0d": "Tidigare steg visas inte.",
   "19074843c7d134dc": "Ingen transkription än.",
@@ -13502,7 +13529,14 @@
   "9f93cd2411723c4a": "Tryck länge på en tråd. Välj ”Mer” → ”Lägg till i grupp” eller ”Mer” → ”Grupp” om tråden redan ingår i en grupp. Förgreningar och trådar som agenten startar läggs till automatiskt. Subagenter hålls åtskilda.",
   "3842b7c563d94e76": "Tryck länge på en tråd. Öppna ”Mer” och sedan ”Organisera” om det visas. Välj ”Lägg till i grupp” eller ”Flytta till grupp”. Förgreningar och trådar som agenten startar läggs till automatiskt. Subagenter hålls åtskilda.",
   "47cd1f3aafc890ef": [
-    ["count", "plural", { "one": [["shown"], " tråd"], "other": [["shown"], " trådar"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["shown"], " tråd"],
+        "other": [["shown"], " trådar"]
+      }
+    ]
   ],
   "5ca008b1629ffacb": ["Pull requests: ", ["count"]],
   "3e9a8eef15d24479": "Visar gruppens trådar.",

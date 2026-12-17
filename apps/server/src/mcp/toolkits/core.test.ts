@@ -251,9 +251,44 @@ it.effect(
       instanceId: ProviderInstanceId.make("codex"),
       accounts: ["orders@example.com", "billing@example.com"],
     } as const;
+    const boardId = "aabbccdd11223344";
+    const board = {
+      id: boardId,
+      name: "Launch",
+      githubProject: "https://github.com/orgs/example/projects/1",
+      botIds: ["orders"],
+    };
+    const other = {
+      id: "0000000000000000",
+      name: "Private",
+      githubProject: "https://github.com/orgs/example/projects/2",
+      botIds: [],
+    };
+    const bots = [{ id: "orders", name: "Orders", archived: false }];
     const service = Layer.succeed(
       PersonalBots,
       PersonalBots.of({
+        boards: {
+          directory: Stream.make({ boards: [board, other], bots }),
+          observe: () =>
+            Stream.make({
+              title: "Launch",
+              truncated: false,
+              items: Array.from({ length: 51 }, (_, i) => ({
+                id: String(i),
+                title: "Test",
+                start: null,
+                target: null,
+                candidate: null,
+                status: null,
+                updatedAt: "2026-12-01T00:00:00.000Z",
+                issue: null,
+              })),
+            }),
+          setStatus: () => Effect.die("unexpected board update"),
+          change: () => Effect.die("unexpected board configuration"),
+          open: () => Effect.die("unexpected board launch"),
+        },
         list: () =>
           Effect.succeed({
             profiles: [
@@ -266,7 +301,13 @@ it.effect(
                 workspaceRoot: "/private",
               },
             ],
-            threads: [],
+            threads: [
+              {
+                threadId: ThreadId.make("personal-bot-orders"),
+                botId: "orders",
+                projectId: ProjectId.make("orders"),
+              },
+            ],
           }),
         change: (input) =>
           Effect.sync(() => {
@@ -317,6 +358,12 @@ it.effect(
           );
       const create = { name: "Orders", gmail };
       for (const [name, args] of [
+        ["t3_board_list", {}],
+        ["t3_board_read", { boardId: "aabbccdd11223344" }],
+        [
+          "t3_board_change",
+          { change: { type: "add", githubProject: "https://github.com/orgs/example/projects/1" } },
+        ],
         ["t3_bot_create", create],
         ["t3_bot_archive", { botId: "orders", archived: true }],
         ["t3_bot_list", {}],
@@ -344,9 +391,41 @@ it.effect(
           }),
         ),
       ).toMatchObject({ code: "parent_not_active" });
+      expect((yield* call("t3_board_list", {})).structuredContent).toEqual({
+        boards: [board, other],
+        bots,
+      });
+      expect((yield* call("t3_board_read", { boardId })).structuredContent).toMatchObject({
+        nextOffset: 50,
+      });
+      expect(
+        (yield* call("t3_board_read", { boardId, offset: 50 })).structuredContent,
+      ).toMatchObject({ nextOffset: null, items: [{ id: "50" }] });
       expect(changed).toEqual([]);
       const notes = { address: "orders@example.com", messageId: "19abc456ef789" };
       const botThread = { ...scope.thread!, threadId: ThreadId.make("personal-bot-orders") };
+      const botScope = { ...scope, thread: botThread };
+      expect((yield* call("t3_board_list", {}, botScope)).structuredContent).toEqual({
+        boards: [board],
+        bots,
+      });
+      expect((yield* call("t3_board_read", { boardId }, botScope)).structuredContent).toMatchObject(
+        {
+          nextOffset: 50,
+        },
+      );
+      expect(
+        declaredFailure(yield* call("t3_board_read", { boardId: other.id }, botScope)),
+      ).toMatchObject({ code: "capability_denied" });
+      expect(
+        declaredFailure(
+          yield* call(
+            "t3_board_change",
+            { change: { type: "member", botId: "orders", boardId: other.id, joined: true } },
+            botScope,
+          ),
+        ),
+      ).toMatchObject({ code: "capability_denied" });
       for (const thread of [scope.thread, { ...botThread, subagent: true }]) {
         expect(
           yield* call("t3_bot_read_linked_docs", notes, { ...scope, thread }).pipe(Effect.flip),
@@ -389,7 +468,7 @@ it.effect(
             name: "Orders",
             archived: false,
             gmailAccountCount: 2,
-            hasGitHubProject: false,
+            hasGitHubProject: true,
             hasSlack: false,
           },
         ],

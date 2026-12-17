@@ -7440,6 +7440,7 @@
   "a98430e73239726f": "Dodaj projekt",
   "5e80a98bcdfca4b7": "Otwórz folder WSL",
   "62b66356b58cb841": "Otwórz pull requesty",
+  "535ab7efa161c72f": "Otwórz tablice",
   "b965d3764623339a": "Otwórz boty",
   "6e63446be265174c": "Otwórz zgłoszenia",
   "c239ef746faef305": "Użyj T3 Code w innej aplikacji (MCP)",
@@ -9282,7 +9283,11 @@
           [
             "term",
             "select",
-            { "cr": "change requesty", "mr": "merge requesty", "other": "pull requesty" }
+            {
+              "cr": "change requesty",
+              "mr": "merge requesty",
+              "other": "pull requesty"
+            }
           ]
         ],
         "many": [
@@ -9291,7 +9296,11 @@
           [
             "term",
             "select",
-            { "cr": "change requestów", "mr": "merge requestów", "other": "pull requestów" }
+            {
+              "cr": "change requestów",
+              "mr": "merge requestów",
+              "other": "pull requestów"
+            }
           ]
         ],
         "one": [
@@ -9300,7 +9309,11 @@
           [
             "term",
             "select",
-            { "cr": "change request", "mr": "merge request", "other": "pull request" }
+            {
+              "cr": "change request",
+              "mr": "merge request",
+              "other": "pull request"
+            }
           ]
         ],
         "other": [
@@ -9309,7 +9322,11 @@
           [
             "term",
             "select",
-            { "cr": "change requesta", "mr": "merge requesta", "other": "pull requesta" }
+            {
+              "cr": "change requesta",
+              "mr": "merge requesta",
+              "other": "pull requesta"
+            }
           ]
         ]
       }
@@ -10360,6 +10377,8 @@
   "8a14afafd0d9a168": "Odśwież projekt",
   "a548771380877e28": "Szukaj według tytułu, stanu lub kandydata",
   "79143dd241081435": "Filtruj elementy projektu",
+  "0329976d38342cac": "Widok tablicy",
+  "15f5f03f58a86ce7": "Widok listy",
   "97f204a836c05a1d": "Sortuj elementy projektu",
   "126b310d35c3bebc": "Sprawdź, co nowego w źródłach tego bota. Wskaż tutaj, co wymaga uwagi, i zaproponuj dalsze działania. Niczego nie wysyłaj ani nie zmieniaj.",
   "e8911bafd56d2b42": "Źródło bota uległo zmianie. Zacznij nowe zadanie.",
@@ -11224,7 +11243,13 @@
   "d567966a45ff32be": "Praca subagenta",
   "4740c38b2edd194d": "Tylko do odczytu. Te subagenty nie mogą przyjmować wiadomości.",
   "5a0125dd9241cdec": "Wczytywanie…",
+  "77f09bf9579aa93a": "Śledź zgłoszenia i zapraszaj boty do wspólnego przeglądu.",
+  "50c976450ade8d75": "Dodaj tablicę",
+  "18a441a40cb4fc37": "Zarchiwizowane tablice",
+  "7dd4f48d0bf7a3d5": "Monitorowanie tej tablicy zostanie wstrzymane. Zgłoszenia w GitHubie i wątki w T3 pozostaną bez zmian. Tablicę możesz później przywrócić.",
+  "0ea313a76fa57ccd": "Zarchiwizuj tablicę",
   "55e7c340be527e0c": "Monitorowanie wyłączone",
+  "ea0bb6a06c1d3270": "Wybierz, co bot ma sprawdzać i jak często może przeglądać zgłoszenia.",
   "cebdb262d988469c": "Sprawdź rozbieżności między zgłoszeniami, rozmowami w T3 i pocztą.",
   "7f1360aa26b43dae": "Otrzymuj sugestie, gdy nowa poczta wymaga uwagi.",
   "c68f5ae89a9a5fbc": "Monitoruj Gmaila",
@@ -11241,10 +11266,13 @@
   "51165fc9fb55fced": "Konta Gmail (opcjonalne)",
   "5b4e100bf1ecb304": "Wczytywanie kont…",
   "0ddc2baa60892ba7": "Brak połączonych kont Gmail. Możesz kontynuować bez poczty.",
+  "181bb054dc19c7f7": "Wybierz źródła do porównania z otwartymi zgłoszeniami. Możesz też sprawdzać wyłącznie daty przeglądów.",
   "370e57041dce340c": "Porównaj otwarte zgłoszenia z ostatnimi rozmowami i opcjonalnie z pocztą. Wybierz źródła dla tego bota.",
+  "629b0901b6bf7e4d": "Uwzględnij nierozpatrzone prośby tego bota ze Slacka",
   "9aa391c4d2fe8a7d": "Do 50 wiadomości z ostatnich 14 dni z każdego wybranego konta. Konta są sprawdzane oddzielnie.",
   "32875d7218043718": "Uwzględniana jest tylko nowa poczta na zaznaczonych kontach. Każde konto jest sprawdzane osobno.",
   "7791f4dab38613c8": "Połącz lokalne konto Codex, aby analizować zgłoszenia.",
+  "4434277f3bf76d5b": "Serwer sprawdza tablicę nawet po zamknięciu T3. Model otrzymuje szczegóły zgłoszeń i odpowiednie fragmenty wybranych źródeł. Nic nie zostanie opublikowane ani zmienione.",
   "0947ab13580d61db": "Pozostaw tę aplikację połączoną. Udostępnia ona serwerowi bota krótkie fragmenty z maksymalnie sześciu ostatnich wątków na projekt. Model otrzymuje istotne fragmenty i szczegóły zgłoszeń. Nic nie zostanie opublikowane ani zmienione.",
   "9e69766fa46e2c40": "Nowa poczta jest wykrywana bez AI. Podczas analizy wybrany model otrzymuje krótkie fragmenty. Wiadomości nie są wysyłane ani oznaczane jako przeczytane.",
   "e693d38ce7e50800": "Pilne prośby mają pierwszeństwo. Pozostała poczta jest grupowana przez około 10 minut. Wszystkie konta bota dzielą limit maksymalnie czterech automatycznych analiz na godzinę.",
@@ -11992,6 +12020,18 @@
   "2af34ab5b17d84bc": "Wiadomości czekają na ręczne rozpoczęcie analizy.",
   "57886ae9c159ba86": "Wymaga uwagi",
   "763c9423e0d67b01": "Załatwione",
+  "718fd54d081fa7fa": "Zajmij się zgłoszeniem",
+  "2513cb412902369a": "Mój wątek",
+  "be20e09b2cfa42f5": "Obszar roboczy tablicy",
+  "f7068768fdf3e96b": "Powiązane wątki",
+  "9a7b3c8723394389": "Zajmij się zgłoszeniem",
+  "6e2b5280867e4282": "Mój wątek",
+  "fca469184e4fdc7b": "Obszar roboczy tablicy",
+  "eedf7e42fdfb8157": "Połącz dostawcę, aby rozpocząć.",
+  "98c290ffe2f44db1": "Przejrzyj zgłoszenie",
+  "aed763efb0a6d555": "Nowy wątek",
+  "9adc471b1eea1b49": "Wszystkie elementy",
+  "7b0aa21dde485b57": "Otwarte",
   "1fc00bbdb4cb38b0": "Bot znalazł coś do sprawdzenia",
   "13ec175d5e814617": "Prośba na Slacku wymaga Twojej uwagi",
   "933d33f64c6aaa41": "Zobacz prośbę",
@@ -12920,6 +12960,9 @@
   "924e0352121dc0b3": "Odwiąż",
   "e544353b2d8a5979": "Otwieranie…",
   "b6363a52eb8619d8": "Boty",
+  "9e0e71048f2e77ca": "W archiwum",
+  "661d616d3e485d85": "Usuń z tablicy",
+  "a7e790531e1a272b": "Po usunięciu bota wstrzymasz monitorowanie tej tablicy przez niego. Pozostałe zadania monitorowania będą nadal aktywne.",
   "a20d4ac06eee75ea": "Połącz się z serwerem z włączonymi botami.",
   "d0cb3b1f8665e7a0": "Potrzebujesz uprawnień do obsługi wątków na tym serwerze.",
   "8e537622505ef7e5": "Ładowanie botów…",
@@ -13061,6 +13104,7 @@
   "8bd64658c68c661b": ["Automatyczne analizy: ", ["used"], " z ", ["limit"], " · 24 godz."],
   "a1837e8970bd115d": ["Tokeny: ", ["count"]],
   "b7bb5680fa3c25f7": "Tu pojawią się sugerowane zmiany i rozbieżności wraz ze źródłami.",
+  "e05682fd36bc217f": "Slack",
   "8ac7383058617d75": "Dostępne",
   "4e2581faaf504db5": "Sprawdzanie statusu Relay",
   "26f1c8878ff5e122": "Dodawanie…",
@@ -14131,14 +14175,21 @@
   "db66342cff57403d": ["Początek ", ["date"]],
   "68c35cef1da76ccb": ["Kandydat ", ["name"]],
   "415495b970798eec": ["Nadrzędne #", ["number"]],
+  "ee79e9a88f5e8b1c": "Bez statusu",
   "10c7f8d2fec3395d": "Przeanalizuj zgłoszenie",
   "a78169384cbf25a5": "Data przeglądu",
   "3d09a0b09a4f6800": "Ostatnio zaktualizowane",
   "b844b54d488e58a0": "Sprawdzanie GitHub…",
   "e8667e6d72f788b3": "Pokazano pierwszych 500 elementów projektu.",
   "3e68352e1e1358e3": "Brak pasujących elementów.",
+  "00a52c71aa818e6e": "Tego elementu nie ma już na tablicy.",
   "a94f4f487f873c7c": "Szkic",
   "987796c2241442d7": "Zamknięte",
+  "204167c06dc9fb6e": "Status",
+  "40d809e7d671b98b": "Bez statusu",
+  "ce7b7ce9e030ee14": "Zaktualizuj w GitHubie",
+  "19b8c61eefe93199": "Status zmienił się podczas edycji. Sprawdź aktualny status i wybierz ponownie.",
+  "2448bc8a8b9ecf71": "Sugestie botów",
   "c55b78e95e1d2c80": "Przejrzyj zgłoszenie i komentarze. Podsumuj tutaj zmiany, datę przeglądu, otwarte pytania i proponowane dalsze działania. Niczego nie publikuj ani nie zmieniaj.",
   "b09ad1ea73a1d76c": "Najnowsze",
   "ee07a37a7d4fa36f": "Nie udało się wczytać następnej strony.",
@@ -14913,7 +14964,17 @@
   "ec4bf0bce12d6b9c": "Podlinkowywanie...",
   "3e42814d5a07cf27": "Podlinkuj",
   "2fa87a620c5db1e0": "Podlinkuj pull requesta",
-  "d623762e04508b76": [{ "i": 1, "v": "v" }, " chce scalić do ", { "i": 2, "v": "v" }],
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " chce scalić do ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0c29d9cc83d6b7a4": "Nie udało się zapisać dostępu opiekuna",
   "0132728080519974": [
     "Nie udało się skopiować linku do ",
@@ -16760,7 +16821,14 @@
   "90084d8fffa782d8": "Powiązane przez Ciebie",
   "d7ed527e069220cf": "Utworzone z tego wątku",
   "8f6d43742110dd63": "Powiązane przez agenta",
-  "a3d03da7c8b9912e": ["powiązano", " ", { "i": 1, "v": "v" }],
+  "a3d03da7c8b9912e": [
+    "powiązano",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3b86a20ad2f01d95": "Znalezione w stacku",
   "edd5611a96a67013": "Odrzucone",
   "3d6039f3e56f6448": "Oczekiwanie na stan hosta",
@@ -17546,7 +17614,12 @@
     [
       "count",
       "plural",
-      { "few": "sekundy", "many": "sekund", "one": "sekunda", "other": "sekundy" }
+      {
+        "few": "sekundy",
+        "many": "sekund",
+        "one": "sekunda",
+        "other": "sekundy"
+      }
     ]
   ],
   "ec045fc4902f8611": "Interwał sprawdzania stanu dostawcy",
@@ -19611,6 +19684,8 @@
   "111a44209dc6e701": "Usuń",
   "daafb41c2b3c066f": "W pliku workspace",
   "2c5c798252f91fdc": "Dodaj",
+  "40d4d718f7ba614e": "Zarządzaj botami",
+  "0f5b427987aa98b9": "Szkic",
   "7e4d1ce9725c2327": "Śledź repozytorium lub folder w dowolnym miejscu na komputerze tego projektu.",
   "477d4252dc7c3df4": "Ścieżka folderu",
   "d00aa47a947923ee": "Wczytywanie folderów…",
@@ -20413,9 +20488,29 @@
   "916cac37cfe13e64": "Tego nie można cofnąć.",
   "b0526919863fa87e": "Nie udało się zaktualizować zaplanowanego zadania",
   "93efe2d31392f93f": "Wstrzymano",
+  "f1f55521bea76543": "Tablica",
   "11bc4ae91e0f7ed8": "Bot zarchiwizowany",
+  "49338eaf60e26202": "Dodaj bota",
+  "af45464416d9bf22": "Dodając bota, przyznajesz mu dostęp do tablicy. Monitorowanie rozpocznie się po wybraniu źródeł i włączeniu monitorowania.",
   "fc45ea6fd35f660f": "Zaplanuj sprawdzanie",
   "1c5c9c9f9ad34439": "Wybierz środowisko",
+  "8bd7c4a230951341": "Tablica",
+  "040d590f076e91c7": "Wybierz tablicę",
+  "fc2edf7140b6543d": "Otwórz w GitHubie",
+  "63695b3aa12c17f2": "Ustawienia tablicy",
+  "48f4d843a058a235": "Dodaj tablicę",
+  "4048c10ba1ec4752": "Tablica niedostępna",
+  "257ca80fa6d06cdc": "Dodaj projekt GitHub",
+  "b3f81a8594f33789": "Zarchiwizować tablicę?",
+  "56424ffbd990bc59": "Zarchiwizowane tablice",
+  "deef44354b4933f0": "Nazwa tablicy",
+  "4fe08c891525fa88": "Adres URL projektu GitHub",
+  "171e192c0137504b": "Zarchiwizuj tablicę",
+  "38cff4f1fa314e4a": "Przywróć",
+  "85409ca587990be9": "Otwórz tablicę",
+  "dbcec9874945a3ca": "Sprawdzanie GitHuba…",
+  "25ea09cd62637cca": "Tablice",
+  "49f5f6e12db7f579": "Połącz się z serwerem z włączonymi tablicami.",
   "f818531ccfe9ab05": "Nie można odczytać Slacka. Sprawdź połączenie z Codex i dostęp do kanału.",
   "426df1de18b74783": "Nie udało się zapisać bota",
   "03027d58fe8e299a": "Boty",
@@ -23213,6 +23308,7 @@
   "2fbd421139ce3c29": "Wstecz",
   "c4828c33d09ed09c": "Do przodu",
   "18600b36873c0a35": "Strona główna T3 Code",
+  "f694b45839e78371": "Tablice",
   "aba2fe3ecdb4e1ed": [
     [
       "count",

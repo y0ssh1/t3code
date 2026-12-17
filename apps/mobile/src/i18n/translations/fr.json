@@ -72,6 +72,7 @@
   "84b2622c626d0b01": "Travail des sous-agents",
   "b66171431b1948db": "Organiser les fils",
   "39727ba5f67a4a40": ["Fil sur ", ["label"]],
+  "f694b45839e78371": "Tableaux",
   "92e0c20d16914811": "Libellés",
   "d37430d49c7b81e2": "Assignés",
   "2ed828f101ee52bf": "Filtrer par libellé",
@@ -904,6 +905,8 @@
   "9d4dd7d1d3c2c1bf": "Tickets indisponibles",
   "129754340233135d": "Mettez à jour le serveur T3 Code de l’environnement pour parcourir les tickets.",
   "a20baba0c6f9c47f": "Connecter un environnement",
+  "f1ea605d4b181082": "Vous devez avoir l’autorisation de gérer les fils sur ce serveur.",
+  "64e0a9e03334af08": "Ajoutez un projet GitHub dans Tableaux sur le Web ou dans l’application de bureau.",
   "6302509a41c43566": "Ajoutez un environnement dans Paramètres pour parcourir ses tickets.",
   "ee07a37a7d4fa36f": "Le chargement de la page suivante a échoué.",
   "72676bb6ee0259c2": "État",
@@ -1553,6 +1556,7 @@
   "aab252b6f21fd9e3": "Modifier",
   "a23adc330fb9a3a3": "Afficher moins",
   "c269e209043238c5": "Afficher plus",
+  "539afe041011431c": "Ouvrir le projet dans GitHub",
   "9ff8fea51677383d": "Vérifications terminées",
   "157fff4c984665e4": "Vérifications en échec",
   "e4069c27c3532b77": "Vérifications en cours",
@@ -3687,6 +3691,7 @@
   "8deda35b623b297e": "Lecture seule. Ces sous-agents ne peuvent pas recevoir de messages.",
   "660d4592c4e9501d": "Le fournisseur n’a aucune trace des sous-agents lancés par cet appel.",
   "91d4bb5c268624f3": "Actualiser",
+  "03027d58fe8e299a": "Bots",
   "c2c58c0234355f79": "Sous-agent",
   "19706e06b349f9c3": "Les étapes précédentes ne sont pas affichées.",
   "31534e5a9b2104e4": "Pas encore de transcription.",
@@ -8118,7 +8123,13 @@
   "82aeb2358dc16045": ["En attente de ", ["groups"]],
   "1bd9dfcadea4c554": ["Exécution de ", ["groups"]],
   "5caab9cd43475707": ["En attente de toi · ", ["kind"]],
-  "ece450a743ee54dc": ["En attente de toi · ", { "i": 1, "v": "v" }],
+  "ece450a743ee54dc": [
+    "En attente de toi · ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3e1325a7c4923f84": "Attend ton action",
   "94d9357656f20c22": ["En attente de toi · ", ["tasks"]],
   "d0a56145cb89b208": "En attente d’un sous-agent",
@@ -11449,6 +11460,17 @@
   "002002033d8524aa": ["« ", ["title"], " » sera supprimé."],
   "1abf6226cbbaa6cb": "Abandonner",
   "12a912f709be37d3": "La tâche en attente n’a pas pu être supprimée.",
+  "969c6dfdfacd5f51": "À traiter",
+  "577adf11a74c3b7f": "Aucun élément correspondant.",
+  "e466e4e3fce52899": "Affichage des 500 premiers éléments du projet.",
+  "ee79e9a88f5e8b1c": "Sans statut",
+  "0f5b427987aa98b9": "Brouillon",
+  "fc2edf7140b6543d": "Ouvrir dans GitHub",
+  "f2e97dffd6828aae": "Mettre à jour GitHub",
+  "9f25feb90583ab95": "Rouvrir",
+  "b4e7eace185ea5cc": "Marquer comme traité",
+  "a33622b911f05719": "Connecter un environnement",
+  "d0cb3b1f8665e7a0": "Vous devez avoir l’autorisation de gérer les fils sur ce serveur.",
   "6a66deb361123960": "Publication du commentaire",
   "75a44bdd14d5f8f2": "Commenter",
   "77a81425efc4d055": "Visibilité du commentaire",
@@ -12613,6 +12635,11 @@
   "8aecbd38f1facf71": "Autorisez l’accès dans votre navigateur. Il ouvre ensuite une page qui peut ne pas se charger : copiez l’adresse de cette page et collez-la ici.",
   "4740c38b2edd194d": "Lecture seule. Ces sous-agents ne peuvent pas recevoir de messages.",
   "5a0125dd9241cdec": "Chargement…",
+  "7156555eb4ea180c": "Ajoutez un projet GitHub dans Tableaux sur le Web ou dans l’application de bureau.",
+  "b6363a52eb8619d8": "Bots",
+  "3e68352e1e1358e3": "Aucun élément correspondant.",
+  "e8667e6d72f788b3": "Affichage des 500 premiers éléments du projet.",
+  "987796c2241442d7": "Fermé",
   "292cccd1075abd6e": "Le fournisseur n’a aucune trace des sous-agents lancés par cet appel.",
   "9c1ae7fa9c9b2d0d": "Les étapes précédentes ne sont pas affichées.",
   "19074843c7d134dc": "Pas encore de transcription.",
@@ -13670,7 +13697,14 @@
   "9f93cd2411723c4a": "Appuyez longuement sur un fil. Choisissez « Plus » → « Ajouter au groupe » ou, s’il est déjà groupé, « Plus » → « Groupe ». Les forks et les fils lancés par l’agent rejoignent automatiquement le groupe. Les sous-agents restent à part.",
   "3842b7c563d94e76": "Appuyez longuement sur un fil. Dans « Plus » puis « Organiser » si présent, choisissez « Ajouter au groupe » ou « Déplacer vers le groupe ». Les forks et les fils lancés par l’agent rejoignent automatiquement le groupe. Les sous-agents restent à part.",
   "47cd1f3aafc890ef": [
-    ["count", "plural", { "one": [["shown"], " fil"], "other": [["shown"], " fils"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["shown"], " fil"],
+        "other": [["shown"], " fils"]
+      }
+    ]
   ],
   "5ca008b1629ffacb": ["Pull requests : ", ["count"]],
   "3e9a8eef15d24479": "Affiche les fils du groupe.",

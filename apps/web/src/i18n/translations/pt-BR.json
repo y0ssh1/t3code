@@ -6712,6 +6712,7 @@
   "a98430e73239726f": "Adicionar projeto",
   "5e80a98bcdfca4b7": "Abrir pasta do WSL",
   "62b66356b58cb841": "Abrir pull requests",
+  "535ab7efa161c72f": "Abrir quadros",
   "b965d3764623339a": "Abrir bots",
   "6e63446be265174c": "Abrir issues",
   "c239ef746faef305": "Usar o T3 Code em outro app (MCP)",
@@ -8418,7 +8419,11 @@
           [
             "term",
             "select",
-            { "cr": "solicitação de alteração", "mr": "merge request", "other": "pull request" }
+            {
+              "cr": "solicitação de alteração",
+              "mr": "merge request",
+              "other": "pull request"
+            }
           ]
         ],
         "other": [
@@ -8427,7 +8432,11 @@
           [
             "term",
             "select",
-            { "cr": "solicitações de alteração", "mr": "merge requests", "other": "pull requests" }
+            {
+              "cr": "solicitações de alteração",
+              "mr": "merge requests",
+              "other": "pull requests"
+            }
           ]
         ]
       }
@@ -9424,6 +9433,8 @@
   "8a14afafd0d9a168": "Atualizar projeto",
   "a548771380877e28": "Buscar por título, status ou candidato",
   "79143dd241081435": "Filtrar itens do projeto",
+  "0329976d38342cac": "Visualização em quadro",
+  "15f5f03f58a86ce7": "Visualização em lista",
   "97f204a836c05a1d": "Ordenar itens do projeto",
   "126b310d35c3bebc": "Consulte as fontes deste bot em busca de novidades. Mostre aqui o que exige atenção e sugira os próximos passos. Não envie nem altere nada.",
   "e8911bafd56d2b42": "A fonte do bot mudou. Inicie outro pedido.",
@@ -10259,7 +10270,13 @@
   "d567966a45ff32be": "Trabalho de subagentes",
   "4740c38b2edd194d": "Somente leitura. Estes subagentes não aceitam mensagens.",
   "5a0125dd9241cdec": "Carregando…",
+  "77f09bf9579aa93a": "Acompanhe as issues aqui e convide bots para analisá-las com você.",
+  "50c976450ade8d75": "Adicionar quadro",
+  "18a441a40cb4fc37": "Quadros arquivados",
+  "7dd4f48d0bf7a3d5": "O monitoramento deste quadro será pausado. As issues do GitHub e as conversas do T3 serão mantidas. Você poderá restaurar o quadro depois.",
+  "0ea313a76fa57ccd": "Arquivar quadro",
   "55e7c340be527e0c": "Monitoramento inativo",
+  "ea0bb6a06c1d3270": "Escolha o que este bot verifica e com que frequência ele pode analisar as issues.",
   "cebdb262d988469c": "Confira diferenças entre issues, conversas do T3 e e-mails.",
   "7f1360aa26b43dae": "Receba sugestões quando um novo e-mail precisar de atenção.",
   "c68f5ae89a9a5fbc": "Monitorar Gmail",
@@ -10276,10 +10293,13 @@
   "51165fc9fb55fced": "Contas do Gmail (opcional)",
   "5b4e100bf1ecb304": "Carregando contas…",
   "0ddc2baa60892ba7": "Nenhuma conta do Gmail conectada. Você pode continuar sem e-mail.",
+  "181bb054dc19c7f7": "Escolha as fontes a comparar com as issues abertas. Você também pode conferir apenas as datas de revisão.",
   "370e57041dce340c": "Compare issues abertas com conversas recentes e, se quiser, com e-mails. Escolha as fontes que este bot pode usar.",
+  "629b0901b6bf7e4d": "Incluir as solicitações pendentes deste bot no Slack",
   "9aa391c4d2fe8a7d": "Até 50 mensagens dos últimos 14 dias por conta selecionada. As contas são analisadas separadamente.",
   "32875d7218043718": "Apenas as novas mensagens das contas marcadas são consideradas. Cada conta é analisada separadamente.",
   "7791f4dab38613c8": "Conecte uma conta local do Codex para analisar os alertas.",
+  "4434277f3bf76d5b": "O servidor verifica o quadro mesmo quando você fecha o T3. O modelo recebe os detalhes das issues e trechos relevantes das fontes selecionadas. Nada é publicado ou alterado.",
   "0947ab13580d61db": "Mantenha este app conectado. Ele compartilha com o servidor do bot trechos curtos de até seis conversas recentes por projeto. O modelo recebe os trechos relevantes e os detalhes das issues. Nada é publicado ou alterado.",
   "9e69766fa46e2c40": "Novos e-mails são detectados sem IA. A análise envia trechos curtos ao modelo selecionado. Nenhuma mensagem é enviada ou marcada como lida.",
   "e693d38ce7e50800": "Pedidos urgentes têm prioridade. Os outros e-mails são agrupados por cerca de 10 minutos. O bot compartilha um limite entre as contas, com até quatro análises automáticas por hora.",
@@ -11012,6 +11032,18 @@
   "2af34ab5b17d84bc": "As mensagens aguardam até você iniciar uma análise.",
   "57886ae9c159ba86": "Precisa de atenção",
   "763c9423e0d67b01": "Resolvidas",
+  "718fd54d081fa7fa": "Trabalhar nesta issue",
+  "2513cb412902369a": "Minha conversa",
+  "be20e09b2cfa42f5": "Espaço de trabalho do quadro",
+  "f7068768fdf3e96b": "Conversas vinculadas",
+  "9a7b3c8723394389": "Trabalhar nesta issue",
+  "6e2b5280867e4282": "Minha conversa",
+  "fca469184e4fdc7b": "Espaço de trabalho do quadro",
+  "eedf7e42fdfb8157": "Conecte um provedor para começar.",
+  "98c290ffe2f44db1": "Analisar issue",
+  "aed763efb0a6d555": "Nova conversa",
+  "9adc471b1eea1b49": "Todos os itens",
+  "7b0aa21dde485b57": "Abertas",
   "1fc00bbdb4cb38b0": "Um bot encontrou algo para analisar",
   "13ec175d5e814617": "Uma solicitação no Slack precisa da sua atenção",
   "933d33f64c6aaa41": "Ver solicitação",
@@ -11884,6 +11916,9 @@
   "924e0352121dc0b3": "Desvincular",
   "e544353b2d8a5979": "Abrindo…",
   "b6363a52eb8619d8": "Bots",
+  "9e0e71048f2e77ca": "Arquivado",
+  "661d616d3e485d85": "Remover do quadro",
+  "a7e790531e1a272b": "Ao remover este bot, o monitoramento dele neste quadro será pausado. Os demais monitoramentos continuarão ativos.",
   "a20d4ac06eee75ea": "Conecte-se a um servidor com bots habilitados.",
   "d0cb3b1f8665e7a0": "Você precisa de permissão para operar conversas neste servidor.",
   "8e537622505ef7e5": "Carregando bots…",
@@ -12025,6 +12060,7 @@
   "8bd64658c68c661b": [["used"], " de ", ["limit"], " análises automáticas · 24 h"],
   "a1837e8970bd115d": [["count"], " tokens"],
   "b7bb5680fa3c25f7": "As sugestões de mudanças e as divergências aparecerão aqui com suas fontes.",
+  "e05682fd36bc217f": "Slack",
   "8ac7383058617d75": "Disponível",
   "4e2581faaf504db5": "Verificando o status do relay",
   "26f1c8878ff5e122": "Adicionando…",
@@ -13064,14 +13100,21 @@
   "db66342cff57403d": ["Início ", ["date"]],
   "68c35cef1da76ccb": ["Candidato ", ["name"]],
   "415495b970798eec": ["Item pai #", ["number"]],
+  "ee79e9a88f5e8b1c": "Sem status",
   "10c7f8d2fec3395d": "Analisar issue",
   "a78169384cbf25a5": "Data de revisão",
   "3d09a0b09a4f6800": "Atualizados recentemente",
   "b844b54d488e58a0": "Consultando o GitHub…",
   "e8667e6d72f788b3": "Exibindo os primeiros 500 itens do projeto.",
   "3e68352e1e1358e3": "Nenhum item correspondente.",
+  "00a52c71aa818e6e": "Este item não está mais no quadro.",
   "a94f4f487f873c7c": "Rascunho",
   "987796c2241442d7": "Fechado",
+  "204167c06dc9fb6e": "Status",
+  "40d809e7d671b98b": "Sem status",
+  "ce7b7ce9e030ee14": "Atualizar GitHub",
+  "19b8c61eefe93199": "O status mudou durante a edição. Confira o status atual e escolha novamente.",
+  "2448bc8a8b9ecf71": "Sugestões dos bots",
   "c55b78e95e1d2c80": "Analise esta issue e os comentários. Resuma aqui as mudanças, a data de revisão, as dúvidas e as propostas de próximos passos. Não publique nem altere nada.",
   "b09ad1ea73a1d76c": "Mais recentes",
   "ee07a37a7d4fa36f": "Falha ao carregar a próxima página.",
@@ -13809,7 +13852,17 @@
   "ec4bf0bce12d6b9c": "Vinculando...",
   "3e42814d5a07cf27": "Vincular",
   "2fa87a620c5db1e0": "Vincular pull request",
-  "d623762e04508b76": [{ "i": 1, "v": "v" }, " quer mesclar em ", { "i": 2, "v": "v" }],
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " quer mesclar em ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0c29d9cc83d6b7a4": "Não foi possível salvar o acesso dos mantenedores",
   "0132728080519974": [
     "Falha ao copiar o link ",
@@ -15462,7 +15515,14 @@
   "90084d8fffa782d8": "Vinculado por você",
   "d7ed527e069220cf": "Criado a partir desta thread",
   "8f6d43742110dd63": "Vinculado pelo agente",
-  "a3d03da7c8b9912e": ["vinculado", " ", { "i": 1, "v": "v" }],
+  "a3d03da7c8b9912e": [
+    "vinculado",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3b86a20ad2f01d95": "Encontrado na pilha",
   "edd5611a96a67013": "Dispensado",
   "3d6039f3e56f6448": "Aguardando o estado do host",
@@ -15495,10 +15555,24 @@
   "5f029a6440de2840": "Itens vinculados indisponíveis",
   "f4c3f09d10b451b3": "O ambiente da thread não está disponível.",
   "d2645d42c8609ac7": [
-    ["count", "plural", { "one": [["count"], " vinculado"], "other": [["count"], " vinculados"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " vinculado"],
+        "other": [["count"], " vinculados"]
+      }
+    ]
   ],
   "5b244ccb8a5d771e": [
-    ["count", "plural", { "one": [["count"], " aberto"], "other": [["count"], " abertos"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " aberto"],
+        "other": [["count"], " abertos"]
+      }
+    ]
   ],
   "106c1bf3308a8c33": "Acompanhando: o agente é ativado quando as verificações terminam, alguém comenta ou o branch entra em conflito",
   "15a560968264b0ed": "Abrir",
@@ -16198,7 +16272,16 @@
   "e05df18a60c4310e": "Política compartilhada",
   "1a242d5421628927": "Controla se o trabalho em segundo plano pode rodar depois que um intervalo inscrito dispara.",
   "77fdf9a4e5c0285d": "Atualiza o status dos branches remotos em segundo plano.",
-  "f611fca39aa67e8f": [["count", "plural", { "one": "segundo", "other": "segundos" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "segundo",
+        "other": "segundos"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "Intervalo de saúde dos provedores",
   "bae66b38e31db722": "Atualiza a disponibilidade, as versões e o estado de autenticação dos provedores. As atualizações do catálogo de modelos seguem as verificações de atualização dos provedores.",
   "4105164e21ea3baf": "Monitor de energia do host",
@@ -18179,6 +18262,8 @@
   "111a44209dc6e701": "Remover",
   "daafb41c2b3c066f": "No arquivo de workspace",
   "2c5c798252f91fdc": "Adicionar",
+  "40d4d718f7ba614e": "Gerenciar bots",
+  "0f5b427987aa98b9": "Rascunho",
   "7e4d1ce9725c2327": "Rastreie um repositório ou uma pasta em qualquer lugar da máquina deste projeto.",
   "477d4252dc7c3df4": "Caminho da pasta",
   "d00aa47a947923ee": "Carregando pastas…",
@@ -18968,9 +19053,29 @@
   "916cac37cfe13e64": "Isso não pode ser desfeito.",
   "b0526919863fa87e": "Não foi possível atualizar a tarefa agendada",
   "93efe2d31392f93f": "Pausada",
+  "f1f55521bea76543": "Quadro",
   "11bc4ae91e0f7ed8": "Bot arquivado",
+  "49338eaf60e26202": "Adicionar um bot",
+  "af45464416d9bf22": "Ao adicionar um bot, você dá a ele acesso a este quadro. O monitoramento só começa quando você seleciona as fontes e o ativa.",
   "fc45ea6fd35f660f": "Agendar verificação",
   "1c5c9c9f9ad34439": "Selecionar ambiente",
+  "8bd7c4a230951341": "Quadro",
+  "040d590f076e91c7": "Selecionar quadro",
+  "fc2edf7140b6543d": "Abrir no GitHub",
+  "63695b3aa12c17f2": "Configurações do quadro",
+  "48f4d843a058a235": "Adicionar quadro",
+  "4048c10ba1ec4752": "Quadro indisponível",
+  "257ca80fa6d06cdc": "Adicionar um projeto do GitHub",
+  "b3f81a8594f33789": "Arquivar quadro?",
+  "56424ffbd990bc59": "Quadros arquivados",
+  "deef44354b4933f0": "Nome do quadro",
+  "4fe08c891525fa88": "URL do projeto do GitHub",
+  "171e192c0137504b": "Arquivar quadro",
+  "38cff4f1fa314e4a": "Restaurar",
+  "85409ca587990be9": "Abrir quadro",
+  "dbcec9874945a3ca": "Verificando o GitHub…",
+  "25ea09cd62637cca": "Quadros",
+  "49f5f6e12db7f579": "Conecte-se a um servidor com quadros ativados.",
   "f818531ccfe9ab05": "Não foi possível ler o Slack. Confira a conexão do Codex e o acesso ao canal.",
   "426df1de18b74783": "Não foi possível salvar o bot",
   "03027d58fe8e299a": "Bots",
@@ -21671,6 +21776,7 @@
   "2fbd421139ce3c29": "Voltar",
   "c4828c33d09ed09c": "Avançar",
   "18600b36873c0a35": "Início do T3 Code",
+  "f694b45839e78371": "Quadros",
   "aba2fe3ecdb4e1ed": [
     [
       "count",

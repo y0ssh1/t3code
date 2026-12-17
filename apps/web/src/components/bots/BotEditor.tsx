@@ -3,6 +3,7 @@ import { T, useGT } from "gt-react";
 import * as Schema from "effect/Schema";
 import {
   BotSources,
+  projectBoardUrl,
   slackTargets,
   botGmailAddresses,
   type BotChange,
@@ -26,13 +27,6 @@ import { GmailPicker, gmailSource, type GmailDraft } from "./GmailPicker";
 
 const validSources = Schema.is(BotSources);
 const validMail = Schema.is(BotSources.fields.gmail);
-
-function projectUrl(value: string) {
-  return value
-    .trim()
-    .replace(/[?#].*$/, "")
-    .replace(/(?:\/views\/\d+)?\/?$/, "");
-}
 
 export function BotEditor({
   environmentId,
@@ -68,7 +62,7 @@ export function BotEditor({
     name: name.trim(),
     ...notes,
     ...(gmail ? { gmail } : {}),
-    ...(url.trim() ? { githubProject: projectUrl(url) } : {}),
+    ...(url.trim() ? { githubProject: projectBoardUrl(url) } : {}),
   };
   const projectId = projects.find((p) => p.id === workspace)?.id;
   const valid = bot || (validSources(sources) && (!workspace || projectId));

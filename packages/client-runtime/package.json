@@ -279,6 +279,10 @@
       "types": "./src/state/auth.ts",
       "default": "./src/state/auth.ts"
     },
+    "./state/boards": {
+      "types": "./src/state/boards.ts",
+      "default": "./src/state/boards.ts"
+    },
     "./state/assets": {
       "types": "./src/state/assets.ts",
       "default": "./src/state/assets.ts"

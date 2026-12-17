@@ -65,6 +65,7 @@ import {
   AppWindowIcon,
   ArrowLeftIcon,
   BotIcon,
+  KanbanIcon,
   BugIcon,
   ChartNoAxesColumnIcon,
   CheckIcon,
@@ -2027,13 +2028,30 @@ function OpenCommandPaletteDialog(props: {
 
   if (
     environments.some(
+      (environment) => environment.serverConfig?.environment.capabilities.projectBoards,
+    )
+  ) {
+    actionItems.push({
+      kind: "action",
+      value: "action:boards",
+      searchTerms: ["boards", "kanban", "github projects", "ボード", "カンバン"],
+      title: gt`Open boards`,
+      icon: <KanbanIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await navigate({ to: "/boards" });
+      },
+    });
+  }
+
+  if (
+    environments.some(
       (environment) => environment.serverConfig?.environment.capabilities.personalBots,
     )
   ) {
     actionItems.push({
       kind: "action",
       value: "action:bots",
-      searchTerms: ["bots", "bot", "gmail", "github projects"],
+      searchTerms: ["bots", "bot", "gmail", "slack"],
       title: gt`Open bots`,
       icon: <BotIcon className={ITEM_ICON_CLASS} />,
       run: async () => {

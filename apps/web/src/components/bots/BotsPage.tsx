@@ -7,6 +7,7 @@ import {
 import {
   CommandId,
   botGmailAddresses,
+  type ProjectBoard,
   type BotChange,
   type BotList,
   type BotOpenInput,
@@ -24,6 +25,7 @@ import {
   ArrowUpRightIcon,
   BotIcon,
   FolderGit2Icon,
+  KanbanIcon,
   MailIcon,
   MessageSquareIcon,
   BookOpenIcon,
@@ -112,6 +114,7 @@ export function BotsPage({
           key={selected.environmentId}
           environmentId={selected.environmentId}
           botId={botId}
+          supportsBoards={!!selected.serverConfig?.environment.capabilities.projectBoards}
           supportsWatches={!!selected.serverConfig?.environment.capabilities.botWatches}
           supportsDrive={!!selected.serverConfig?.environment.capabilities.botDrive}
           supportsSlackApps={!!selected.serverConfig?.environment.capabilities.botSlackApps}
@@ -131,6 +134,7 @@ export function BotsPage({
 }
 
 function BotLibrary({
+  supportsBoards,
   supportsWatches,
   supportsDrive,
   supportsSlackApps,
@@ -141,6 +145,7 @@ function BotLibrary({
   botId,
 }: {
   environmentId: EnvironmentId;
+  supportsBoards: boolean;
   supportsWatches: boolean;
   supportsDrive: boolean;
   supportsSlackApps: boolean;
@@ -154,6 +159,9 @@ function BotLibrary({
   const canChange = useAtomValue(serverEnvironment.changeBot.permissionAtom(environmentId));
   const library = useEnvironmentQuery(
     canChange ? serverEnvironment.personalBots({ environmentId, input: {} }) : null,
+  );
+  const boards = useEnvironmentQuery(
+    canChange && supportsBoards ? serverEnvironment.boards({ environmentId, input: {} }) : null,
   );
   const watches = useEnvironmentQuery(
     canChange && supportsSlack ? serverEnvironment.slackWatch({ environmentId, input: {} }) : null,
@@ -171,6 +179,8 @@ function BotLibrary({
   const archived = profiles.filter((bot) => bot.archived);
   const selected = profiles.find((entry) => entry.id === botId);
   const bot = botId ? selected : active[0];
+  const joined =
+    boards.data?.boards.filter((b) => !b.archived && bot && b.botIds.includes(bot.id)) ?? [];
   const select = (id?: string) =>
     void navigate({
       to: "/bots",
@@ -256,9 +266,11 @@ function BotLibrary({
                   const addresses = botGmailAddresses(profile.gmail);
                   const watch = watches.data?.find((w) => w.botId === profile.id);
                   const pending =
-                    watch?.pending ??
-                    summaries.data?.find((w) => w.botId === profile.id)?.pending ??
-                    0;
+                    (watch?.pending ?? 0) +
+                    (summaries.data?.reduce(
+                      (sum, w) => (w.botId === profile.id ? sum + w.pending : sum),
+                      0,
+                    ) ?? 0);
                   const Icon = profile.slack
                     ? RadioIcon
                     : profile.gmail
@@ -337,6 +349,7 @@ function BotLibrary({
                 <p className="text-muted-foreground">
                   <T>Bot archived</T>
                 </p>
+                <BoardLinks boards={joined} environmentId={environmentId} />
                 <div className="flex flex-wrap justify-center gap-2">
                   <Button size="sm" variant="outline" onClick={() => setEditor(bot)}>
                     <T>Bot context</T>
@@ -352,6 +365,7 @@ function BotLibrary({
               </div>
             ) : bot ? (
               <BotDetail
+                boards={supportsBoards ? joined : null}
                 supportsWatches={supportsWatches}
                 supportsDrive={supportsDrive}
                 supportsSlackApps={supportsSlackApps}
@@ -407,7 +421,37 @@ function BotLibrary({
   );
 }
 
+function BoardLinks({
+  boards,
+  environmentId,
+}: {
+  boards: readonly ProjectBoard[];
+  environmentId: EnvironmentId;
+}) {
+  if (!boards.length) return null;
+  return (
+    <section className="space-y-2 text-sm">
+      <h3 className="font-medium">
+        <T>Boards</T>
+      </h3>
+      {boards.map((b) => (
+        <Link
+          key={b.id}
+          to="/boards"
+          search={{ machine: environmentId, board: b.id }}
+          className="flex items-center gap-2 rounded-lg border border-border/70 px-3 py-2.5 hover:bg-accent"
+        >
+          <KanbanIcon className="size-4 shrink-0 text-muted-foreground" />
+          <span className="truncate">{b.name}</span>
+          <ArrowUpRightIcon className="ml-auto size-3.5 shrink-0" />
+        </Link>
+      ))}
+    </section>
+  );
+}
+
 function BotDetail({
+  boards,
   supportsWatches,
   supportsDrive,
   supportsSlackApps,
@@ -421,6 +465,7 @@ function BotDetail({
 }: {
   environmentId: EnvironmentId;
   bot: BotProfile;
+  boards: readonly ProjectBoard[] | null;
   supportsWatches: boolean;
   supportsDrive: boolean;
   supportsSlackApps: boolean;
@@ -452,6 +497,12 @@ function BotDetail({
     bot.slack?.modelSelection ?? selection ?? scheduledTaskDefaultModel(settings, project, entries);
   const [busy, setBusy] = useState(false);
   const disabled = !allowed || busy || !model;
+  const canCheckProject =
+    bot.githubProject &&
+    (!boards ||
+      boards.some(
+        (board) => board.githubProject.toLowerCase() === bot.githubProject?.toLowerCase(),
+      ));
   const openThread = async (
     review: boolean,
     item?: BotProjectItem,
@@ -588,7 +639,7 @@ function BotDetail({
               </span>
             )}
             <div className="ml-auto flex flex-wrap gap-2">
-              {(bot.gmail || bot.githubProject) && (
+              {(bot.gmail || canCheckProject) && (
                 <Button
                   size="sm"
                   variant="ghost"
@@ -612,8 +663,10 @@ function BotDetail({
           </div>
         )}
       </section>
-      {supportsWatches && (bot.gmail || bot.githubProject) && (
+      {boards && <BoardLinks boards={boards} environmentId={environmentId} />}
+      {supportsWatches && (bot.gmail || (!boards && bot.githubProject)) && (
         <WatchInbox
+          mailOnly={!!boards}
           bot={bot}
           supportsDrive={supportsDrive}
           environmentId={environmentId}
@@ -625,7 +678,7 @@ function BotDetail({
           }
         />
       )}
-      {bot.githubProject && (
+      {!boards && bot.githubProject && (
         <BotProjectView
           environmentId={environmentId}
           botId={bot.id}

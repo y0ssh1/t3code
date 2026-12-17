@@ -295,6 +295,7 @@ export const make = Effect.gen(function* () {
       ignoredFileSearch: true,
       windowsDrivePaths,
       triage: true,
+      projectBoards: true,
       personalBots: true,
       botGmailAccounts: true,
       botSlackApps: true,

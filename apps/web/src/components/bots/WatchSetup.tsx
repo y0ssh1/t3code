@@ -30,6 +30,7 @@ import { useBotReviewModel } from "./useBotReviewModel";
 export function WatchSetup({
   bot,
   comparison,
+  boardId,
   environmentId,
   busy,
   error,
@@ -38,6 +39,7 @@ export function WatchSetup({
 }: {
   bot: BotProfile;
   comparison: boolean;
+  boardId?: string | undefined;
   environmentId: EnvironmentId;
   busy: boolean;
   error: string | undefined;
@@ -49,7 +51,9 @@ export function WatchSetup({
   const [projects, setProjects] = useState<readonly BotProjectSource[]>([]);
   const [accounts, setAccounts] = useState<readonly string[]>([]);
   const [limit, setLimit] = useState<SlackReviewLimit>(comparison ? 6 : 12);
-  const pinned = typeof bot.gmail === "object" ? bot.gmail.instanceId : undefined;
+  const [includeSlack, setIncludeSlack] = useState(false);
+  const pinned =
+    typeof bot.gmail === "object" ? bot.gmail.instanceId : bot.slack?.modelSelection.instanceId;
   const { model, picker } = useBotReviewModel(
     environmentId,
     busy,
@@ -58,7 +62,7 @@ export function WatchSetup({
     pinned,
   );
   const options = useEnvironmentQuery(
-    comparison && !bot.gmail && model
+    comparison && !bot.gmail && !bot.slack && model
       ? serverEnvironment.botGmailAccounts({
           environmentId,
           input: { instanceId: model.instanceId },
@@ -69,20 +73,23 @@ export function WatchSetup({
     ? botGmailAddresses(bot.gmail)
     : (options.data?.accounts.map((a) => a.email) ?? []);
   const [first, ...rest] = accounts;
-  const [project, ...more] = projects;
   const ready = comparison
-    ? !!project && !!bot.githubProject && accounts.every((a) => addresses.includes(a))
+    ? (!!boardId || projects.length > 0) &&
+      !!bot.githubProject &&
+      accounts.every((a) => addresses.includes(a))
     : !!first;
   const start = () => {
     if (!model || !ready || busy) return;
     const common = { locale, limit, modelSelection: model };
-    if (comparison && project && bot.githubProject) {
+    if (comparison && bot.githubProject) {
       onStart({
         ...common,
         kind: "project",
         approvalId: randomUUID(),
         githubProject: bot.githubProject,
-        projects: [project, ...more],
+        ...(boardId ? { boardId } : {}),
+        ...(includeSlack ? { includeSlack } : {}),
+        projects,
         accounts: first ? [first, ...rest] : [],
       });
     } else if (!comparison && first)
@@ -108,57 +115,75 @@ export function WatchSetup({
             {comparison && (
               <>
                 <p className="text-xs leading-relaxed text-muted-foreground">
-                  <T>
-                    Compare open issues with recent conversations and optional email. Choose the
-                    sources this bot can use.
-                  </T>
+                  {boardId ? (
+                    <T>
+                      Choose which sources to compare with open issues. You can also check review
+                      dates alone.
+                    </T>
+                  ) : (
+                    <T>
+                      Compare open issues with recent conversations and optional email. Choose the
+                      sources this bot can use.
+                    </T>
+                  )}
                 </p>
                 <ProjectSources value={projects} disabled={busy} onChange={setProjects} />
               </>
             )}
-            <fieldset className="min-w-0 space-y-2" disabled={busy}>
-              <legend className="mb-2 font-medium">
-                {comparison ? gt`Gmail accounts (optional)` : gt`Gmail accounts`}
-              </legend>
-              {comparison && !addresses.length && (
-                <p className="text-xs text-muted-foreground">
-                  {options.isPending
-                    ? gt`Loading accounts…`
-                    : gt`No connected Gmail accounts. You can continue without email.`}
-                </p>
-              )}
-              <div className="max-h-52 overflow-y-auto overscroll-contain">
-                {addresses.map((email) => (
-                  <label key={email} className="flex items-center gap-2.5 py-1">
-                    <Checkbox
-                      checked={accounts.includes(email)}
-                      disabled={
-                        busy || (comparison && accounts.length >= 8 && !accounts.includes(email))
-                      }
-                      onCheckedChange={(checked) =>
-                        setAccounts(
-                          checked ? [...accounts, email] : accounts.filter((a) => a !== email),
-                        )
-                      }
-                    />
-                    <span className="min-w-0 wrap-anywhere">{email}</span>
-                  </label>
-                ))}
-              </div>
-              <p className="text-xs leading-relaxed text-muted-foreground">
-                {comparison ? (
-                  <T>
-                    Up to 50 messages from the last 14 days per selected account. Accounts are
-                    reviewed separately.
-                  </T>
-                ) : (
-                  <T>
-                    Only new mail in checked accounts is considered. Each account is reviewed
-                    separately.
-                  </T>
+            {bot.slack ? (
+              <label className="flex items-center gap-2">
+                <Checkbox
+                  checked={includeSlack}
+                  disabled={busy}
+                  onCheckedChange={setIncludeSlack}
+                />
+                <T>Include this bot’s unresolved Slack requests</T>
+              </label>
+            ) : (
+              <fieldset className="min-w-0 space-y-2" disabled={busy}>
+                <legend className="mb-2 font-medium">
+                  {comparison ? gt`Gmail accounts (optional)` : gt`Gmail accounts`}
+                </legend>
+                {comparison && !addresses.length && (
+                  <p className="text-xs text-muted-foreground">
+                    {options.isPending
+                      ? gt`Loading accounts…`
+                      : gt`No connected Gmail accounts. You can continue without email.`}
+                  </p>
                 )}
-              </p>
-            </fieldset>
+                <div className="max-h-52 overflow-y-auto overscroll-contain">
+                  {addresses.map((email) => (
+                    <label key={email} className="flex items-center gap-2.5 py-1">
+                      <Checkbox
+                        checked={accounts.includes(email)}
+                        disabled={
+                          busy || (comparison && accounts.length >= 8 && !accounts.includes(email))
+                        }
+                        onCheckedChange={(checked) =>
+                          setAccounts(
+                            checked ? [...accounts, email] : accounts.filter((a) => a !== email),
+                          )
+                        }
+                      />
+                      <span className="min-w-0 wrap-anywhere">{email}</span>
+                    </label>
+                  ))}
+                </div>
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  {comparison ? (
+                    <T>
+                      Up to 50 messages from the last 14 days per selected account. Accounts are
+                      reviewed separately.
+                    </T>
+                  ) : (
+                    <T>
+                      Only new mail in checked accounts is considered. Each account is reviewed
+                      separately.
+                    </T>
+                  )}
+                </p>
+              </fieldset>
+            )}
             <div className="space-y-2 border-t border-border/70 pt-3">
               {model ? (
                 <div className="flex flex-wrap items-center justify-between">
@@ -174,7 +199,12 @@ export function WatchSetup({
               {limit > 0 && <FollowUpHint />}
             </div>
             <p className="text-xs leading-relaxed text-muted-foreground">
-              {comparison ? (
+              {comparison && !projects.length ? (
+                <T>
+                  The server checks the board even when you close T3. The model receives issue
+                  details and relevant excerpts from selected sources. Nothing is posted or changed.
+                </T>
+              ) : comparison ? (
                 <T>
                   Keep this client connected. It shares short excerpts from up to six recent threads
                   per project with the bot server. The model receives relevant excerpts and issue

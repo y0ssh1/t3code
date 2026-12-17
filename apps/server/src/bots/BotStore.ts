@@ -1,5 +1,8 @@
 import {
   BotError,
+  ProjectBoard,
+  projectBoardId,
+  type BoardDirectory,
   BotGmailAddress,
   BotInsight,
   botGmailAddresses,
@@ -21,6 +24,9 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as Equal from "effect/Equal";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import * as ServerConfig from "../config.ts";
 import { FollowUp } from "./FollowUps.ts";
@@ -74,6 +80,7 @@ const Binding = Schema.Struct({
   threadId: ThreadId,
   projectId: ProjectId,
   botId: Profile.fields.id,
+  boardId: Schema.optionalKey(ProjectBoard.fields.id),
   revision: Schema.String,
   insightTopic: Schema.optionalKey(BotInsight.fields.topic),
   insightVersion: Schema.optionalKey(BotInsight.fields.version),
@@ -89,12 +96,53 @@ const Binding = Schema.Struct({
 });
 const Registry = Schema.Struct({
   profiles: Schema.Array(Profile),
+  boards: Schema.optionalKey(Schema.Array(ProjectBoard)),
   threads: Schema.Array(Binding),
 });
 const decode = Schema.decodeUnknownEffect(Schema.fromJsonString(Registry));
 const encode = Schema.encodeEffect(Schema.fromJsonString(Registry, { space: 2 }));
 export type Profile = typeof Profile.Type;
 export type Binding = typeof Binding.Type;
+
+export function joinLegacyBoard(
+  boards: readonly ProjectBoard[],
+  bot: Profile,
+): readonly ProjectBoard[] {
+  const githubProject = bot.githubProject;
+  if (!githubProject) return boards;
+  const id = projectBoardId(githubProject);
+  const current = boards.find((b) => b.id === id);
+  if (!current) return [...boards, { id, githubProject, name: bot.name, botIds: [bot.id] }];
+  if (current.botIds.includes(bot.id)) return boards;
+  return boards.map((b) => (b === current ? { ...b, botIds: [...b.botIds, bot.id] } : b));
+}
+
+// An explicit (even empty) list wins. Rebuilding on every load would silently rejoin removed bots.
+function withBoards(data: typeof Registry.Type) {
+  return {
+    ...data,
+    boards: data.boards ?? data.profiles.reduce<readonly ProjectBoard[]>(joinLegacyBoard, []),
+  };
+}
+
+export function boardFor(boards: readonly ProjectBoard[], botId: string, id: string) {
+  return boards.find((b) => b.id === id && !b.archived && b.botIds.includes(botId));
+}
+
+// Keep the saved profile intact for existing scope hashes, but stop advertising detached projects.
+export function activeSources(profile: Profile, boards: readonly ProjectBoard[]): Profile {
+  const { githubProject, ...withoutProject } = profile;
+  return githubProject && !boardFor(boards, profile.id, projectBoardId(githubProject))
+    ? withoutProject
+    : profile;
+}
+
+function directoryOf(data: ReturnType<typeof withBoards>): BoardDirectory {
+  return {
+    boards: data.boards,
+    bots: data.profiles.map(({ id, name, archived }) => ({ id, name, archived: !!archived })),
+  };
+}
 
 export function scopeRevision({
   id,
@@ -128,10 +176,20 @@ export const makeReader = Effect.fn("BotStore.makeReader")(function* () {
       ),
       Effect.mapError(BotError.wrap("configuration")),
     );
-    if (contents === null) return { profiles: [], threads: [] } satisfies typeof Registry.Type;
-    const data = yield* decode(contents).pipe(Effect.mapError(BotError.wrap("configuration")));
+    if (contents === null) return withBoards({ profiles: [], threads: [] });
+    const data = withBoards(
+      yield* decode(contents).pipe(Effect.mapError(BotError.wrap("configuration"))),
+    );
+    const botIds = new Set(data.profiles.map((bot) => bot.id));
     if (
-      new Set(data.profiles.map((bot) => bot.id)).size !== data.profiles.length ||
+      botIds.size !== data.profiles.length ||
+      new Set(data.boards.map((b) => b.id)).size !== data.boards.length ||
+      data.boards.some(
+        (board) =>
+          board.id !== projectBoardId(board.githubProject) ||
+          new Set(board.botIds).size !== board.botIds.length ||
+          board.botIds.some((id) => !botIds.has(id)),
+      ) ||
       new Set(data.threads.map((thread) => thread.threadId)).size !== data.threads.length ||
       data.profiles.some(
         (bot) =>
@@ -166,17 +224,30 @@ export const makeReader = Effect.fn("BotStore.makeReader")(function* () {
     ) {
       return yield* new BotError({ reason: "scope" });
     }
+    const board = thread.boardId
+      ? boardFor(registry.boards, profile.id, thread.boardId)
+      : undefined;
+    if (thread.boardId && !board) return yield* new BotError({ reason: "scope" });
+    const scopedProfile = board
+      ? { ...profile, githubProject: board.githubProject }
+      : activeSources(profile, registry.boards);
+    if (thread.issueUrl && !scopedProfile.githubProject)
+      return yield* new BotError({ reason: "scope" });
     if (thread.mailbox) {
       if (!botGmailAddresses(profile.gmail).includes(thread.mailbox))
         return yield* new BotError({ reason: "scope" });
-      return { profile: { ...profile, gmail: thread.mailbox }, thread };
+      return { profile: { ...scopedProfile, gmail: thread.mailbox }, thread };
     }
-    if (thread.insightTopic && thread.issueUrl) {
-      const { gmail: _gmail, gmailLinkId: _link, ...project } = profile;
+    if ((thread.insightTopic || thread.boardId) && thread.issueUrl) {
+      const { gmail: _gmail, gmailLinkId: _link, ...project } = scopedProfile;
       const scoped: Profile = project;
       return { profile: scoped, thread };
     }
-    return { profile, thread };
+    return {
+      profile: scopedProfile,
+      thread,
+      detachedProject: !!profile.githubProject && !scopedProfile.githubProject,
+    };
   });
   return { read, binding, filePath };
 });
@@ -184,6 +255,14 @@ export const makeReader = Effect.fn("BotStore.makeReader")(function* () {
 export const makeWriter = Effect.fn("BotStore.makeWriter")(function* () {
   const store = yield* makeReader();
   const dependencies = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
+  const metadata = yield* SubscriptionRef.make<BoardDirectory | null>(null);
+  const directory = SubscriptionRef.changes(metadata).pipe(
+    Stream.zipWithIndex,
+    Stream.mapEffect(([value, index]) =>
+      index === 0 || !value ? store.read().pipe(Effect.map(directoryOf)) : Effect.succeed(value),
+    ),
+    Stream.changesWith((left, right) => Equal.equals(left, right)),
+  );
   const save = Effect.fn("BotStore.save")((data: typeof Registry.Type) =>
     encode(data).pipe(
       Effect.flatMap((contents) =>
@@ -193,10 +272,11 @@ export const makeWriter = Effect.fn("BotStore.makeWriter")(function* () {
         }),
       ),
       Effect.provide(dependencies),
+      Effect.tap(() => SubscriptionRef.set(metadata, directoryOf(withBoards(data)))),
       Effect.mapError(BotError.wrap("configuration")),
     ),
   );
-  return { ...store, save, write: yield* Semaphore.make(1) };
+  return { ...store, save, directory, write: yield* Semaphore.make(1) };
 });
 
 export class BotRegistry extends Context.Service<

@@ -3,8 +3,11 @@ import { StackActions, useNavigation, type StaticScreenProps } from "@react-navi
 import { issueEventSentence } from "@t3tools/client-runtime/issue-presentation";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { createIssueCommentPager } from "@t3tools/client-runtime/state/issues";
+import { issueThreadLabels } from "@t3tools/client-runtime/state/boards";
 import { visibleLinkedThreads } from "@t3tools/client-runtime/state/threads";
 import type {
+  EnvironmentId,
+  ThreadIssueKey,
   IssueComment,
   IssueCommentAudience,
   IssueEvent,
@@ -303,17 +306,22 @@ function LinkedPullRequests(props: {
 }
 
 /** The threads this issue is linked to, most recently active first; hidden while there are none. */
-function LinkedThreads(props: { readonly params: IssueParams; readonly host: string }) {
+export function LinkedThreads({
+  environmentId,
+  input,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly input: ThreadIssueKey;
+}) {
   const gt = useGT();
   const openThread = useOpenThread();
-  const { environmentId, input } = issueTarget(props.params);
   const listsThreads =
     useEnvironmentServerConfig(environmentId)?.environment.capabilities.issueLinkedThreads === true;
   const relations = useEnvironmentQuery(
     listsThreads
       ? issueEnvironment.linkedThreads({
           environmentId,
-          input: { tracker: input.tracker, host: props.host, scope: input.scope, key: input.key },
+          input,
         })
       : null,
   );
@@ -335,17 +343,15 @@ function LinkedThreads(props: { readonly params: IssueParams; readonly host: str
       <PullRequestSectionHeading>
         <T>Linked threads</T>
       </PullRequestSectionHeading>
-      {threads.map((thread) => {
+      {issueThreadLabels(threads).map((thread) => {
         const title = thread.title || gt`Untitled thread`;
         return (
           <Pressable
             key={thread.id}
             accessibilityRole="button"
             accessibilityLabel={gt`Open thread ${{ title }}`}
-            onPress={() =>
-              openThread({ environmentId: props.params.environmentId, threadId: thread.id })
-            }
-            className="flex-row items-center gap-2 rounded-2xl bg-grouped-card p-3 active:opacity-70"
+            onPress={() => openThread({ environmentId, threadId: thread.id })}
+            className="min-h-[44px] android:min-h-[48px] flex-row items-center gap-2 rounded-2xl bg-grouped-card p-3 active:opacity-70"
           >
             <SymbolView name="bubble.left" size={15} tintColorClassName="accent-icon-muted" />
             <View className="min-w-0 flex-1">
@@ -756,7 +762,10 @@ function IssueRoute({ params }: { readonly params: IssueParams }) {
                     {detail.linkedPullRequests.length > 0 ? (
                       <LinkedPullRequests params={params} links={detail.linkedPullRequests} />
                     ) : null}
-                    <LinkedThreads params={params} host={detail.host} />
+                    <LinkedThreads
+                      environmentId={target.environmentId}
+                      input={{ ...target.input, host: detail.host }}
+                    />
                     <WorkflowRunsAbout
                       environmentId={issueTarget(params).environmentId}
                       item={{

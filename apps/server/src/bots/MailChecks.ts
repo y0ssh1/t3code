@@ -99,11 +99,13 @@ export function allowedAccounts(profile: Profile, config: BotWatchConfig) {
   const addresses = botGmailAddresses(profile.gmail);
   const pinned = typeof profile.gmail === "object" ? profile.gmail.instanceId : undefined;
   return (
-    !profile.slack &&
     (!pinned || pinned === config.modelSelection.instanceId) &&
     (config.kind === "project"
-      ? config.githubProject === profile.githubProject
-      : !!profile.gmail) &&
+      ? (!config.includeSlack || !!profile.slack) &&
+        (!profile.slack ||
+          (!config.accounts.length &&
+            profile.slack.modelSelection.instanceId === config.modelSelection.instanceId))
+      : !profile.slack && !!profile.gmail) &&
     ((config.kind === "project" && !profile.gmail) ||
       config.accounts.every((address) => addresses.includes(address)))
   );

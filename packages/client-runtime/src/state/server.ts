@@ -2564,6 +2564,34 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:signal-process",
       tag: WS_METHODS.serverSignalProcess,
     }),
+    boards: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:boards",
+      tag: WS_METHODS.boardsList,
+    }),
+    board: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:board",
+      tag: WS_METHODS.boardsRead,
+    }),
+    changeBoard: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:board:change",
+      tag: WS_METHODS.boardsChange,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    setBoardStatus: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:board:status",
+      tag: WS_METHODS.boardsSetStatus,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    openBoardThread: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:board:open",
+      tag: WS_METHODS.boardsOpen,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ environmentId, input }) => JSON.stringify([environmentId, input.commandId]),
+      },
+    }),
     botSlackAppStatus: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:personal-bots:slack-app",
       tag: WS_METHODS.botsSlackAppStatus,

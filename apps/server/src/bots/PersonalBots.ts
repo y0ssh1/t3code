@@ -20,6 +20,7 @@ import {
   type ScheduledTask,
   ThreadId,
   botIssueUrl,
+  projectBoardId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Schema from "effect/Schema";
@@ -30,6 +31,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as ProjectBoards from "./ProjectBoards.ts";
 import * as BotWatches from "./BotWatches.ts";
 import * as LinkedDocs from "./LinkedDocs.ts";
 import * as SlackMonitor from "./SlackMonitor.ts";
@@ -49,6 +51,7 @@ import * as BotStore from "./BotStore.ts";
 export class PersonalBots extends Context.Service<
   PersonalBots,
   {
+    readonly boards: Effect.Success<ReturnType<typeof ProjectBoards.make>>;
     readonly watches: Pick<
       Effect.Success<ReturnType<typeof BotWatches.make>>,
       "subscribe" | "change"
@@ -143,7 +146,8 @@ const make = Effect.gen(function* () {
   const store = yield* BotStore.BotRegistry;
   const checks = yield* SlackChecks.SlackChecks;
   const monitor = yield* SlackMonitor.make();
-  const watches = yield* BotWatches.make();
+  const watches = yield* BotWatches.BotWatches;
+  const boards = yield* ProjectBoards.make();
   yield* watches.start;
   const slackApps = yield* SlackApps.make();
   yield* monitor.start;
@@ -209,7 +213,7 @@ const make = Effect.gen(function* () {
       } = thread;
       if (revision !== revisions.get(binding.botId)) continue;
       if (binding.issueUrl || binding.slackTopic || binding.insightTopic) {
-        const key = `${binding.botId}:${binding.insightTopic ?? binding.issueUrl ?? binding.slackTopic}`;
+        const key = `${binding.botId}:${binding.boardId ? binding.boardId + ":" : ""}${binding.insightTopic ?? binding.issueUrl ?? binding.slackTopic}`;
         if (!threadId && binding.slackTopic && !inbox.has(key)) continue;
         if (seenIssues.has(key)) continue;
         seenIssues.add(key);
@@ -228,13 +232,21 @@ const make = Effect.gen(function* () {
           .map(({ id, name, gmail, archived, slack }) => ({
             id,
             name,
-            ...(gmail && (!binding?.issueUrl || !binding.insightTopic || binding.mailbox)
+            ...(gmail &&
+            (!binding?.issueUrl || (!binding.insightTopic && !binding.boardId) || binding.mailbox)
               ? { gmail: binding?.mailbox ?? gmail }
               : {}),
             ...(slack ? { slack } : {}),
             ...(archived ? { archived } : {}),
           }))
-      : data.profiles.map(({ gmailLinkId: _link, slackState: _state, ...profile }) => profile);
+      : data.profiles.map((entry) => {
+          const {
+            gmailLinkId: _link,
+            slackState: _state,
+            ...profile
+          } = BotStore.activeSources(entry, data.boards);
+          return profile;
+        });
     return { profiles, threads: threads.reverse() };
   });
 
@@ -375,7 +387,11 @@ const make = Effect.gen(function* () {
         : {}),
       ...(Option.isSome(project) ? { workspaceRoot: project.value.workspaceRoot } : {}),
     };
-    yield* store.save({ ...data, profiles: [...data.profiles, profile] });
+    yield* store.save({
+      ...data,
+      profiles: [...data.profiles, profile],
+      boards: BotStore.joinLegacyBoard(data.boards, profile),
+    });
     yield* monitor.configure(profile);
     return { botId: profile.id };
   }, write.withPermit);
@@ -406,8 +422,12 @@ const make = Effect.gen(function* () {
   const project = Effect.fn("PersonalBots.project")(function* ({
     botId,
   }: typeof BotProjectInput.Type) {
-    const { profile } = yield* find(botId);
-    if (!profile.githubProject) return yield* new BotError({ reason: "missing" });
+    const { profile, data } = yield* find(botId);
+    if (
+      !profile.githubProject ||
+      !BotStore.boardFor(data.boards, botId, projectBoardId(profile.githubProject))
+    )
+      return yield* new BotError({ reason: "missing" });
     return yield* github.read(profile.githubProject);
   });
 
@@ -419,9 +439,14 @@ const make = Effect.gen(function* () {
     const { profile, data } = yield* find(input.botId);
     if (BotStore.scopeRevision(profile) !== revision)
       return yield* new BotError({ reason: "scope" });
-    const insight = input.insight
+    if (input.boardId && !BotStore.boardFor(data.boards, profile.id, input.boardId))
+      return yield* new BotError({ reason: "scope" });
+    const finding = input.insight
       ? yield* watches.insight(profile, input.insight, input.modelSelection.instanceId)
       : undefined;
+    if (finding && finding.boardId !== input.boardId)
+      return yield* new BotError({ reason: "scope" });
+    const insight = finding?.alert;
     const citedMail = insight?.evidence.find((source) => source.kind === "gmail");
     const mailbox =
       citedMail && botGmailAddresses(profile.gmail).includes(citedMail.address)
@@ -443,7 +468,7 @@ const make = Effect.gen(function* () {
       ? profile.slackState?.alerts.find((a) => a.topic === input.slackTopic)
       : undefined;
     if (
-      ((profile.slack && !shared) || input.slackTopic || input.slackTimestamp) &&
+      ((profile.slack && !shared && !input.boardId) || input.slackTopic || input.slackTimestamp) &&
       (!alert || alert.timestamp !== input.slackTimestamp || input.itemId)
     )
       return yield* new BotError({ reason: "missing" });
@@ -465,6 +490,7 @@ const make = Effect.gen(function* () {
         thread.revision === revision &&
         thread.botId === profile.id &&
         thread.issueUrl === issueUrl &&
+        thread.boardId === input.boardId &&
         (thread.insightTopic === insight?.topic || (!input.request && issueUrl !== undefined)) &&
         thread.slackAppTopic === input.slackAppTopic &&
         thread.slackTopic === input.slackTopic &&
@@ -519,6 +545,7 @@ const make = Effect.gen(function* () {
         threadId,
         ...(insight ? { insightTopic: insight.topic, ...(mailbox ? { mailbox } : {}) } : {}),
         ...(issueUrl ? { issueUrl } : {}),
+        ...(input.boardId ? { boardId: input.boardId } : {}),
         ...(shared ? { slackAppTopic: shared.topic } : {}),
         ...(alert ? { slackTopic: alert.topic } : {}),
       };
@@ -615,6 +642,7 @@ const make = Effect.gen(function* () {
                           url: botIssueUrl(e),
                           current: item ? reviewDetails(item) : undefined,
                         };
+                      case "slack":
                       case "thread":
                         return e;
                     }
@@ -657,6 +685,15 @@ const make = Effect.gen(function* () {
 
   const open = Effect.fn("PersonalBots.open")(function* (input: typeof BotOpenInput.Type) {
     const { profile, data } = yield* find(input.botId);
+    if (
+      input.boardId &&
+      (input.slackAppTopic ||
+        input.slackTopic ||
+        input.slackTimestamp ||
+        (!input.insight && !input.itemId) ||
+        !BotStore.boardFor(data.boards, profile.id, input.boardId))
+    )
+      return yield* new BotError({ reason: "scope" });
     if (input.insight) {
       if (
         input.itemId ||
@@ -664,20 +701,31 @@ const make = Effect.gen(function* () {
         input.slackAppTopic ||
         input.slackTimestamp ||
         !input.request ||
-        profile.slack
+        (profile.slack && !input.boardId)
       )
         return yield* new BotError({ reason: "scope" });
-      const alert = yield* watches.insight(profile, input.insight, input.modelSelection.instanceId);
+      const { alert, boardId } = yield* watches.insight(
+        profile,
+        input.insight,
+        input.modelSelection.instanceId,
+      );
+      if (input.boardId && input.boardId !== boardId)
+        return yield* new BotError({ reason: "scope" });
       const ref = alert.evidence[0];
       if (ref.kind === "issue") {
-        if (!profile.githubProject) return yield* new BotError({ reason: "scope" });
-        const board = yield* github.read(profile.githubProject);
+        const source = boardId && BotStore.boardFor(data.boards, profile.id, boardId);
+        if (!source) return yield* new BotError({ reason: "scope" });
+        const board = yield* github.read(source.githubProject);
         const current = board.items.find(
           (row) => row.issue && botIssueUrl(row.issue) === botIssueUrl(ref),
         );
         if (!current?.issue || current.issue.closed)
           return yield* new BotError({ reason: "closed" });
-        return yield* prepare(input, current, BotStore.scopeRevision(profile));
+        return yield* prepare(
+          { ...input, boardId: source.id },
+          current,
+          BotStore.scopeRevision(profile),
+        );
       }
       return yield* prepare(input, undefined, BotStore.scopeRevision(profile));
     }
@@ -687,7 +735,7 @@ const make = Effect.gen(function* () {
       return yield* prepare(input, undefined, BotStore.scopeRevision(profile));
     }
     let item: BotProjectItem | undefined;
-    if (profile.slack && input.request) {
+    if (profile.slack && input.request && !input.boardId) {
       const existing = data.threads.findLast(
         (thread) =>
           thread.botId === profile.id &&
@@ -713,9 +761,10 @@ const make = Effect.gen(function* () {
       )
         return yield* new BotError({ reason: "scope" });
     }
-    if (input.itemId === undefined && input.request && profile.githubProject && !profile.gmail) {
-      const board = yield* github.read(profile.githubProject);
-      const details = projectReviewDetails(profile.githubProject, board, () => true);
+    const { githubProject } = BotStore.activeSources(profile, data.boards);
+    if (input.itemId === undefined && input.request && !profile.gmail && githubProject) {
+      const board = yield* project({ botId: profile.id });
+      const details = projectReviewDetails(githubProject, board, () => true);
       return yield* prepare(
         details ? { ...input, request: `${details}\n${input.request}` } : input,
         undefined,
@@ -723,8 +772,10 @@ const make = Effect.gen(function* () {
       );
     }
     if (input.itemId !== undefined) {
-      if (!profile.githubProject) return yield* new BotError({ reason: "missing" });
-      const board = yield* github.read(profile.githubProject);
+      const source = input.boardId && BotStore.boardFor(data.boards, profile.id, input.boardId);
+      const board = source
+        ? yield* github.read(source.githubProject)
+        : yield* project({ botId: profile.id });
       item = board.items.find((row) => row.id === input.itemId);
       if (!item) return yield* new BotError({ reason: "missing" });
       if (!item.issue || (item.issue.closed && input.request))
@@ -738,8 +789,11 @@ const make = Effect.gen(function* () {
     now: DateTime.Zoned,
   ) {
     if (!task.threadId) return "";
-    const { profile, thread } = yield* store.binding(task.threadId, task.projectId);
-    if (profile.archived) return null;
+    const { profile, thread, detachedProject } = yield* store.binding(
+      task.threadId,
+      task.projectId,
+    );
+    if (profile.archived || (detachedProject && !profile.gmail)) return null;
     if (!thread.issueUrl && (!profile.githubProject || profile.gmail)) return "";
     if (!profile.githubProject) return yield* new BotError({ reason: "scope" });
     const board = yield* github.read(profile.githubProject, true);
@@ -754,6 +808,7 @@ const make = Effect.gen(function* () {
   });
 
   return PersonalBots.of({
+    boards,
     list,
     change,
     project,
@@ -769,4 +824,4 @@ const make = Effect.gen(function* () {
   });
 });
 
-export const layer = Layer.effect(PersonalBots, make);
+export const layer = Layer.effect(PersonalBots, make).pipe(Layer.provide(BotWatches.layer));

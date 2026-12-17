@@ -7,6 +7,7 @@ import {
   type BotComparisonConfig,
   type BotProject,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as FollowUps from "./FollowUps.ts";
 import type { Profile } from "./BotStore.ts";
 import { previousFinding, type Watch } from "./WatchState.ts";
@@ -30,7 +31,7 @@ function searchable(entry: Observation) {
   const source = entry.source;
   const text = normalize(
     [
-      source.kind === "thread" ? source.title : source.subject,
+      source.kind === "gmail" ? source.subject : source.title,
       entry.text,
       ...(entry.linkedDocs?.map((doc) => `${doc.title} ${doc.excerpt}`) ?? []),
     ].join(" "),
@@ -94,7 +95,7 @@ function rank(
     .sort((a, b) => b.score - a.score || b.entry.source.at.localeCompare(a.entry.source.at));
 }
 
-function observations(sources: BotProjectExcerpts): Observation[] {
+function observations(sources: readonly BotProjectExcerpts[number][]): Observation[] {
   return sources.flatMap(({ environmentId, projectId, threads }) =>
     threads.map(({ text, issues, ...ref }) => ({
       source: { kind: "thread" as const, environmentId, projectId, ...ref },
@@ -124,12 +125,28 @@ export function planReview(
   config: BotComparisonConfig,
   watch: Watch,
   profile: Profile,
-  threads: BotProjectExcerpts,
+  threads: readonly BotProjectExcerpts[number][],
   mail: readonly Observation[],
   now: number,
   manual: boolean,
 ) {
-  const recent = [...observations(threads), ...mail].map(searchable);
+  const slack: Observation[] =
+    config.includeSlack && !profile.slackPaused
+      ? (profile.slackState?.alerts ?? [])
+          .filter((alert) => !alert.done)
+          .slice(0, 40)
+          .map((alert) => ({
+            source: {
+              kind: "slack",
+              url: alert.url,
+              title: alert.title,
+              at: DateTime.formatIso(DateTime.makeUnsafe(Number(alert.timestamp) * 1000)),
+            },
+            text: alert.action,
+            links: [],
+          }))
+      : [];
+  const recent = [...observations(threads), ...mail, ...slack].map(searchable);
   const previous = new Map(watch.compared?.map((r) => [r.topic, r]));
   const open = board.items.filter((item) => item.issue && !item.issue.closed);
   const numbers = new Map<number, number>();
@@ -141,7 +158,7 @@ export function planReview(
       const ranked = rank(item, numbers.get(issue.number) === 1, recent);
       const date = timing(item, now);
       if (!ranked.length && !date) return [];
-      const conversations = ranked.filter((r) => r.entry.source.kind === "thread").slice(0, 2);
+      const conversations = ranked.filter((r) => r.entry.source.kind !== "gmail").slice(0, 2);
       const accounts = config.accounts.filter((address) =>
         ranked.some(
           ({ entry: { source } }) => source.kind === "gmail" && source.address === address,

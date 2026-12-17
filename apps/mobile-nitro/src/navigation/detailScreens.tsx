@@ -11,6 +11,7 @@ import { ThreadFileScreen } from "../features/files/FileScreen.tsx";
 import { ThreadFilesScreen } from "../features/files/FilesScreen.tsx";
 import { VideoPreviewScreen } from "../features/files/VideoFilePreview.tsx";
 import { IssueEditScreen } from "../features/issues/IssueEditScreen.tsx";
+import { BoardsScreen } from "../features/issues/BoardsScreen.tsx";
 import { IssueFilterSearchScreen } from "../features/issues/IssueFilterSearchScreen.tsx";
 import { IssueAssigneesScreen, IssueLabelsScreen } from "../features/issues/IssuePickerScreens.tsx";
 import { IssueScreen } from "../features/issues/IssueScreen.tsx";
@@ -343,6 +344,11 @@ export function detailScreens(m: MessageResolver) {
         options={({ route }) => ({
           title: route.params.title ?? m(msg`Thread on ${{ label: route.params.label }}`),
         })}
+      />
+      <DetailStack.Screen
+        name="Boards"
+        component={BoardsScreen}
+        options={{ title: m(msg("Boards")) }}
       />
       <DetailStack.Screen
         name="Issue"

@@ -14,6 +14,7 @@ import { useSafeArea } from "../../ui/safeArea.ts";
 export function FilterChips<Value extends string>(props: {
   readonly options: ReadonlyArray<{ readonly value: Value; readonly label: string }>;
   readonly selected: Value;
+  readonly large?: boolean;
   readonly onSelect: (value: Value) => void;
 }) {
   const theme = useTheme();
@@ -25,7 +26,13 @@ export function FilterChips<Value extends string>(props: {
           <Pressable
             key={option.value}
             onPress={() => props.onSelect(option.value)}
-            layout={{ paddingLeft: 12, paddingRight: 12, paddingTop: 6, paddingBottom: 6 }}
+            layout={{
+              paddingLeft: 12,
+              paddingRight: 12,
+              paddingTop: 6,
+              paddingBottom: 6,
+              ...(props.large ? { minHeight: 44, justifyContent: "center" as const } : {}),
+            }}
             style={{ background: on ? theme.foreground : theme.groupedCard, cornerRadius: 15 }}
           >
             <Text fontSize={14} fontWeight="semibold" color={on ? theme.screen : theme.foreground}>

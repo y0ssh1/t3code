@@ -72,6 +72,7 @@
   "84b2622c626d0b01": "Trabalho de subagentes",
   "b66171431b1948db": "Organizar threads",
   "39727ba5f67a4a40": ["Thread em ", ["label"]],
+  "f694b45839e78371": "Quadros",
   "92e0c20d16914811": "Rótulos",
   "d37430d49c7b81e2": "Responsáveis",
   "2ed828f101ee52bf": "Filtrar por rótulo",
@@ -897,6 +898,8 @@
   "9d4dd7d1d3c2c1bf": "Issues indisponíveis",
   "129754340233135d": "Atualize o servidor do T3 Code do ambiente para navegar pelas issues.",
   "a20baba0c6f9c47f": "Conectar um ambiente",
+  "f1ea605d4b181082": "Você precisa de permissão para gerenciar conversas neste servidor.",
+  "64e0a9e03334af08": "Adicione um projeto do GitHub em Quadros na versão web ou no aplicativo para computador.",
   "6302509a41c43566": "Adicione um ambiente em Configurações para navegar pelas issues dele.",
   "ee07a37a7d4fa36f": "Falha ao carregar a próxima página.",
   "72676bb6ee0259c2": "Estado",
@@ -1536,6 +1539,7 @@
   "aab252b6f21fd9e3": "Editar",
   "a23adc330fb9a3a3": "Mostrar menos",
   "c269e209043238c5": "Mostrar mais",
+  "539afe041011431c": "Abrir projeto no GitHub",
   "9ff8fea51677383d": "Verificações concluídas",
   "157fff4c984665e4": "Verificações falhando",
   "e4069c27c3532b77": "Verificações em execução",
@@ -3668,6 +3672,7 @@
   "8deda35b623b297e": "Somente leitura. Estes subagentes não aceitam mensagens.",
   "660d4592c4e9501d": "O provedor não tem registro de quais subagentes esta chamada iniciou.",
   "91d4bb5c268624f3": "Atualizar",
+  "03027d58fe8e299a": "Bots",
   "c2c58c0234355f79": "Subagente",
   "19706e06b349f9c3": "As etapas anteriores não são mostradas.",
   "31534e5a9b2104e4": "Nenhuma transcrição ainda.",
@@ -8071,7 +8076,13 @@
   "82aeb2358dc16045": ["Aguardando ", ["groups"]],
   "1bd9dfcadea4c554": ["Executando ", ["groups"]],
   "5caab9cd43475707": ["Aguardando você · ", ["kind"]],
-  "ece450a743ee54dc": ["Aguardando você · ", { "i": 1, "v": "v" }],
+  "ece450a743ee54dc": [
+    "Aguardando você · ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3e1325a7c4923f84": "Precisa de você",
   "94d9357656f20c22": ["Aguardando você · ", ["tasks"]],
   "d0a56145cb89b208": "Aguardando um subagente",
@@ -11386,6 +11397,17 @@
   "002002033d8524aa": ["“", ["title"], "” será removido."],
   "1abf6226cbbaa6cb": "Descartar",
   "12a912f709be37d3": "Não foi possível remover a tarefa pendente.",
+  "969c6dfdfacd5f51": "Requer atenção",
+  "577adf11a74c3b7f": "Nenhum item encontrado.",
+  "e466e4e3fce52899": "Exibindo os primeiros 500 itens do projeto.",
+  "ee79e9a88f5e8b1c": "Sem status",
+  "0f5b427987aa98b9": "Rascunho",
+  "fc2edf7140b6543d": "Abrir no GitHub",
+  "f2e97dffd6828aae": "Atualizar GitHub",
+  "9f25feb90583ab95": "Reabrir",
+  "b4e7eace185ea5cc": "Marcar como resolvido",
+  "a33622b911f05719": "Conectar um ambiente",
+  "d0cb3b1f8665e7a0": "Você precisa de permissão para gerenciar conversas neste servidor.",
   "6a66deb361123960": "Publicando comentário",
   "75a44bdd14d5f8f2": "Comentar",
   "77a81425efc4d055": "Visibilidade do comentário",
@@ -12550,6 +12572,11 @@
   "8aecbd38f1facf71": "Aprove o acesso no navegador. Depois ele abre uma página que pode não carregar: copie o endereço dessa página e cole aqui.",
   "4740c38b2edd194d": "Somente leitura. Estes subagentes não aceitam mensagens.",
   "5a0125dd9241cdec": "Carregando…",
+  "7156555eb4ea180c": "Adicione um projeto do GitHub em Quadros na versão web ou no aplicativo para computador.",
+  "b6363a52eb8619d8": "Bots",
+  "3e68352e1e1358e3": "Nenhum item encontrado.",
+  "e8667e6d72f788b3": "Exibindo os primeiros 500 itens do projeto.",
+  "987796c2241442d7": "Fechada",
   "292cccd1075abd6e": "O provedor não tem registro de quais subagentes esta chamada iniciou.",
   "9c1ae7fa9c9b2d0d": "As etapas anteriores não são mostradas.",
   "19074843c7d134dc": "Nenhuma transcrição ainda.",
@@ -13617,7 +13644,14 @@
   "9f93cd2411723c4a": "Toque e segure uma thread. Escolha “Mais” → “Adicionar ao grupo” ou, se já estiver em um grupo, “Mais” → “Grupo”. Forks e threads iniciadas pelo agente entram automaticamente. Os subagentes ficam separados.",
   "3842b7c563d94e76": "Toque e segure uma thread. Em “Mais” e depois “Organizar”, se aparecer, escolha “Adicionar ao grupo” ou “Mover para o grupo”. Forks e threads iniciadas pelo agente entram automaticamente. Os subagentes ficam separados.",
   "47cd1f3aafc890ef": [
-    ["count", "plural", { "one": [["shown"], " thread"], "other": [["shown"], " threads"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["shown"], " thread"],
+        "other": [["shown"], " threads"]
+      }
+    ]
   ],
   "5ca008b1629ffacb": ["Pull requests: ", ["count"]],
   "3e9a8eef15d24479": "Mostra as threads do grupo.",

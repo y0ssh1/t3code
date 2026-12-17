@@ -6779,6 +6779,7 @@
   "a98430e73239726f": "Projekt hinzufügen",
   "5e80a98bcdfca4b7": "WSL-Ordner öffnen",
   "62b66356b58cb841": "Pull Requests öffnen",
+  "535ab7efa161c72f": "Boards öffnen",
   "b965d3764623339a": "Bots öffnen",
   "6e63446be265174c": "Issues öffnen",
   "c239ef746faef305": "T3 Code in einer anderen App verwenden (MCP)",
@@ -9478,6 +9479,8 @@
   "8a14afafd0d9a168": "Projekt aktualisieren",
   "a548771380877e28": "Nach Titel, Status oder Vorschlag suchen",
   "79143dd241081435": "Projekteinträge filtern",
+  "0329976d38342cac": "Boardansicht",
+  "15f5f03f58a86ce7": "Listenansicht",
   "97f204a836c05a1d": "Projekteinträge sortieren",
   "126b310d35c3bebc": "Prüfe die Quellen dieses Bots auf Neuigkeiten. Fasse hier zusammen, was Aufmerksamkeit erfordert und wie es weitergehen könnte. Nichts senden oder ändern.",
   "e8911bafd56d2b42": "Die Quelle des Bots hat sich geändert. Starte eine neue Anfrage.",
@@ -10319,7 +10322,13 @@
   "d567966a45ff32be": "Arbeit der Subagenten",
   "4740c38b2edd194d": "Nur lesen. Diese Subagenten können keine Nachrichten annehmen.",
   "5a0125dd9241cdec": "Wird geladen…",
+  "77f09bf9579aa93a": "Verfolge hier Issues und lade Bots ein, sie mit dir zu prüfen.",
+  "50c976450ade8d75": "Board hinzufügen",
+  "18a441a40cb4fc37": "Archivierte Boards",
+  "7dd4f48d0bf7a3d5": "Die Überwachung dieses Boards wird pausiert. GitHub-Issues und T3-Threads bleiben erhalten. Du kannst das Board später wiederherstellen.",
+  "0ea313a76fa57ccd": "Board archivieren",
   "55e7c340be527e0c": "Keine Überwachung",
+  "ea0bb6a06c1d3270": "Wähle, was dieser Bot prüft und wie oft er Issues durchsehen darf.",
   "cebdb262d988469c": "Auf Abweichungen zwischen Issues, T3-Unterhaltungen und E-Mails prüfen.",
   "7f1360aa26b43dae": "Erhalte Hinweise zu neuen E-Mails, die deine Aufmerksamkeit erfordern.",
   "c68f5ae89a9a5fbc": "Gmail überwachen",
@@ -10336,10 +10345,13 @@
   "51165fc9fb55fced": "Gmail-Konten (optional)",
   "5b4e100bf1ecb304": "Konten werden geladen…",
   "0ddc2baa60892ba7": "Keine Gmail-Konten verbunden. Du kannst ohne E-Mails fortfahren.",
+  "181bb054dc19c7f7": "Wähle die Quellen für den Abgleich mit offenen Issues. Du kannst auch nur die Prüftermine kontrollieren.",
   "370e57041dce340c": "Vergleiche offene Issues mit aktuellen Unterhaltungen und optional mit E-Mails. Wähle die Quellen für diesen Bot aus.",
+  "629b0901b6bf7e4d": "Offene Slack-Anfragen dieses Bots einbeziehen",
   "9aa391c4d2fe8a7d": "Bis zu 50 Nachrichten der letzten 14 Tage pro ausgewähltem Konto. Jedes Konto wird einzeln geprüft.",
   "32875d7218043718": "Nur neue E-Mails der markierten Konten werden berücksichtigt. Jedes Konto wird einzeln geprüft.",
   "7791f4dab38613c8": "Verbinde ein lokales Codex-Konto für die Prüfung.",
+  "4434277f3bf76d5b": "Der Server prüft das Board auch bei geschlossenem T3. Das Modell erhält Details zu den Issues und relevante Auszüge aus den gewählten Quellen. Es wird nichts veröffentlicht oder geändert.",
   "0947ab13580d61db": "Lass diese App verbunden. Sie teilt kurze Auszüge aus bis zu sechs aktuellen Threads pro Projekt mit dem Bot-Server. Das Modell erhält relevante Auszüge und Details zu Issues. Es wird nichts veröffentlicht oder geändert.",
   "9e69766fa46e2c40": "Neue E-Mails werden ohne KI erkannt. Bei der Prüfung erhält das gewählte Modell kurze Auszüge. Es werden keine E-Mails versendet oder als gelesen markiert.",
   "e693d38ce7e50800": "Dringende Anfragen haben Vorrang. Weitere E-Mails werden etwa zehn Minuten lang gesammelt. Für alle Konten des Bots gilt ein gemeinsames Limit mit höchstens vier automatischen Prüfungen pro Stunde.",
@@ -11110,6 +11122,18 @@
   "2af34ab5b17d84bc": "Nachrichten warten, bis du eine Prüfung startest.",
   "57886ae9c159ba86": "Handlungsbedarf",
   "763c9423e0d67b01": "Erledigt",
+  "718fd54d081fa7fa": "An diesem Issue arbeiten",
+  "2513cb412902369a": "Mein Thread",
+  "be20e09b2cfa42f5": "Arbeitsbereich des Boards",
+  "f7068768fdf3e96b": "Verknüpfte Threads",
+  "9a7b3c8723394389": "An diesem Issue arbeiten",
+  "6e2b5280867e4282": "Mein Thread",
+  "fca469184e4fdc7b": "Arbeitsbereich des Boards",
+  "eedf7e42fdfb8157": "Verbinde zuerst einen Anbieter.",
+  "98c290ffe2f44db1": "Issue prüfen",
+  "aed763efb0a6d555": "Neuer Thread",
+  "9adc471b1eea1b49": "Alle Einträge",
+  "7b0aa21dde485b57": "Offen",
   "1fc00bbdb4cb38b0": "Ein Bot hat etwas zur Prüfung gefunden",
   "13ec175d5e814617": "Eine Slack-Anfrage erfordert deine Aufmerksamkeit",
   "933d33f64c6aaa41": "Anfrage anzeigen",
@@ -11979,6 +12003,9 @@
   "924e0352121dc0b3": "Verknüpfung lösen",
   "e544353b2d8a5979": "Wird geöffnet…",
   "b6363a52eb8619d8": "Bots",
+  "9e0e71048f2e77ca": "Archiviert",
+  "661d616d3e485d85": "Vom Board entfernen",
+  "a7e790531e1a272b": "Wenn du diesen Bot entfernst, pausiert seine Überwachung dieses Boards. Andere Überwachungen bleiben aktiv.",
   "a20d4ac06eee75ea": "Verbinde dich mit einem Server, auf dem Bots aktiviert sind.",
   "d0cb3b1f8665e7a0": "Du brauchst die Berechtigung, Threads auf diesem Server zu bedienen.",
   "8e537622505ef7e5": "Bots werden geladen…",
@@ -12120,6 +12147,7 @@
   "8bd64658c68c661b": [["used"], " von ", ["limit"], " automatischen Prüfungen · 24 Std."],
   "a1837e8970bd115d": [["count"], " Token"],
   "b7bb5680fa3c25f7": "Hier erscheinen Änderungsvorschläge und Abweichungen mit Quellenangaben.",
+  "e05682fd36bc217f": "Slack",
   "8ac7383058617d75": "Verfügbar",
   "4e2581faaf504db5": "Relay-Status wird geprüft",
   "26f1c8878ff5e122": "Wird hinzugefügt…",
@@ -13160,14 +13188,21 @@
   "db66342cff57403d": ["Beginn ", ["date"]],
   "68c35cef1da76ccb": ["Vorgeschlagen ", ["name"]],
   "415495b970798eec": ["Übergeordnet #", ["number"]],
+  "ee79e9a88f5e8b1c": "Kein Status",
   "10c7f8d2fec3395d": "Issue prüfen",
   "a78169384cbf25a5": "Prüfdatum",
   "3d09a0b09a4f6800": "Zuletzt aktualisiert",
   "b844b54d488e58a0": "GitHub wird geprüft…",
   "e8667e6d72f788b3": "Die ersten 500 Projekteinträge werden angezeigt.",
   "3e68352e1e1358e3": "Keine passenden Einträge.",
+  "00a52c71aa818e6e": "Dieser Eintrag ist nicht mehr auf dem Board.",
   "a94f4f487f873c7c": "Entwurf",
   "987796c2241442d7": "Geschlossen",
+  "204167c06dc9fb6e": "Status",
+  "40d809e7d671b98b": "Kein Status",
+  "ce7b7ce9e030ee14": "GitHub aktualisieren",
+  "19b8c61eefe93199": "Der Status hat sich während der Bearbeitung geändert. Prüfe den aktuellen Status und wähle erneut.",
+  "2448bc8a8b9ecf71": "Bot-Vorschläge",
   "c55b78e95e1d2c80": "Prüfe dieses Issue und die Kommentare. Fasse hier Änderungen, Prüfdatum, offene Fragen und Vorschläge für das weitere Vorgehen zusammen. Nichts veröffentlichen oder ändern.",
   "b09ad1ea73a1d76c": "Neueste",
   "ee07a37a7d4fa36f": "Die nächste Seite konnte nicht geladen werden.",
@@ -13919,7 +13954,17 @@
   "ec4bf0bce12d6b9c": "Wird verknüpft...",
   "3e42814d5a07cf27": "Verknüpfen",
   "2fa87a620c5db1e0": "Pull Request verknüpfen",
-  "d623762e04508b76": [{ "i": 1, "v": "v" }, " möchte mergen in ", { "i": 2, "v": "v" }],
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " möchte mergen in ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0c29d9cc83d6b7a4": "Maintainer-Zugriff konnte nicht gespeichert werden",
   "0132728080519974": [
     [
@@ -15492,7 +15537,14 @@
   "90084d8fffa782d8": "Von dir verknüpft",
   "d7ed527e069220cf": "Aus diesem Thread erstellt",
   "8f6d43742110dd63": "Vom Agenten verknüpft",
-  "a3d03da7c8b9912e": ["verknüpft", " ", { "i": 1, "v": "v" }],
+  "a3d03da7c8b9912e": [
+    "verknüpft",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3b86a20ad2f01d95": "Im Stack gefunden",
   "edd5611a96a67013": "Verworfen",
   "3d6039f3e56f6448": "Warte auf Status des Hosts",
@@ -15521,10 +15573,24 @@
   "5f029a6440de2840": "Verknüpfte Elemente nicht verfügbar",
   "f4c3f09d10b451b3": "Die Umgebung des Threads ist nicht verfügbar.",
   "d2645d42c8609ac7": [
-    ["count", "plural", { "one": [["count"], " verknüpft"], "other": [["count"], " verknüpft"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " verknüpft"],
+        "other": [["count"], " verknüpft"]
+      }
+    ]
   ],
   "5b244ccb8a5d771e": [
-    ["count", "plural", { "one": [["count"], " offen"], "other": [["count"], " offen"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " offen"],
+        "other": [["count"], " offen"]
+      }
+    ]
   ],
   "106c1bf3308a8c33": "Beobachtet: Der Agent wird geweckt, wenn Checks fertig sind, jemand kommentiert oder der Branch Konflikte hat",
   "15a560968264b0ed": "Öffnen",
@@ -16231,7 +16297,16 @@
   "e05df18a60c4310e": "Gemeinsame Richtlinie",
   "1a242d5421628927": "Steuert, ob Hintergrundarbeit laufen darf, nachdem ein abonniertes Intervall ausgelöst wurde.",
   "77fdf9a4e5c0285d": "Status der Remote-Branches im Hintergrund aktualisieren.",
-  "f611fca39aa67e8f": [["count", "plural", { "one": "Sekunde", "other": "Sekunden" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Sekunde",
+        "other": "Sekunden"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "Intervall für Anbieterzustand",
   "bae66b38e31db722": "Verfügbarkeit, Versionen und Anmeldestatus der Anbieter aktualisieren. Aktualisierungen des Modellkatalogs folgen den Update-Prüfungen der Anbieter.",
   "4105164e21ea3baf": "Energiemonitor des Hosts",
@@ -18228,6 +18303,8 @@
   "111a44209dc6e701": "Entfernen",
   "daafb41c2b3c066f": "In Arbeitsbereichsdatei",
   "2c5c798252f91fdc": "Hinzufügen",
+  "40d4d718f7ba614e": "Bots verwalten",
+  "0f5b427987aa98b9": "Entwurf",
   "7e4d1ce9725c2327": "Verfolge ein Repository oder einen Ordner an beliebiger Stelle auf dem Rechner dieses Projekts.",
   "477d4252dc7c3df4": "Ordnerpfad",
   "d00aa47a947923ee": "Ordner werden geladen…",
@@ -19007,9 +19084,29 @@
   "916cac37cfe13e64": "Das kann nicht rückgängig gemacht werden.",
   "b0526919863fa87e": "Geplante Aufgabe konnte nicht aktualisiert werden",
   "93efe2d31392f93f": "Pausiert",
+  "f1f55521bea76543": "Board",
   "11bc4ae91e0f7ed8": "Bot archiviert",
+  "49338eaf60e26202": "Bot hinzufügen",
+  "af45464416d9bf22": "Wenn du einen Bot hinzufügst, erhält er Zugriff auf dieses Board. Die Überwachung beginnt erst, wenn du die Quellen auswählst und sie startest.",
   "fc45ea6fd35f660f": "Prüfung planen",
   "1c5c9c9f9ad34439": "Umgebung wählen",
+  "8bd7c4a230951341": "Board",
+  "040d590f076e91c7": "Board auswählen",
+  "fc2edf7140b6543d": "In GitHub öffnen",
+  "63695b3aa12c17f2": "Board-Einstellungen",
+  "48f4d843a058a235": "Board hinzufügen",
+  "4048c10ba1ec4752": "Board nicht verfügbar",
+  "257ca80fa6d06cdc": "GitHub-Projekt hinzufügen",
+  "b3f81a8594f33789": "Board archivieren?",
+  "56424ffbd990bc59": "Archivierte Boards",
+  "deef44354b4933f0": "Boardname",
+  "4fe08c891525fa88": "URL des GitHub-Projekts",
+  "171e192c0137504b": "Board archivieren",
+  "38cff4f1fa314e4a": "Wiederherstellen",
+  "85409ca587990be9": "Board öffnen",
+  "dbcec9874945a3ca": "GitHub wird geprüft…",
+  "25ea09cd62637cca": "Boards",
+  "49f5f6e12db7f579": "Verbinde dich mit einem Server, auf dem Boards aktiviert sind.",
   "f818531ccfe9ab05": "Slack ist nicht lesbar. Prüfe die Codex-Verbindung und den Kanalzugriff.",
   "426df1de18b74783": "Bot konnte nicht gespeichert werden",
   "03027d58fe8e299a": "Bots",
@@ -21734,6 +21831,7 @@
   "2fbd421139ce3c29": "Zurück",
   "c4828c33d09ed09c": "Vorwärts",
   "18600b36873c0a35": "T3-Code-Startseite",
+  "f694b45839e78371": "Boards",
   "aba2fe3ecdb4e1ed": [
     [
       "count",

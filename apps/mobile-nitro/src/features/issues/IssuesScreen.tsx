@@ -48,6 +48,7 @@ import {
   formatQueryError,
   mergedIssueLists,
 } from "../../state/forge.ts";
+import { environmentPresentations } from "../../state/environments.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { environmentProjects } from "../../state/threads.ts";
 import { Icon } from "../../ui/Icon.tsx";
@@ -289,6 +290,7 @@ export function IssuesScreen() {
   const m = useMessages();
   const insets = useSafeArea("left", "right", "bottom");
   const environments = useAtomValue(forgeEnvironmentsAtom);
+  const configs = useAtomValue(environmentPresentations.serverConfigsAtom);
   const projects = useAtomValue(environmentProjects.projectsAtom);
   const [state, setState] = useState<IssueListState>("open");
   const [involvement, setInvolvement] = useState<IssueInvolvement>("all");
@@ -496,6 +498,13 @@ export function IssuesScreen() {
   // apps/mobile's issue filter row: saved views, state, involvement, project, labels, assignee, sort.
   const filtersNode = (
     <ChipRow>
+      {environments.some(
+        (e) => e.connected && configs.get(e.environmentId)?.environment.capabilities.projectBoards,
+      ) && (
+        <ButtonChip
+          chip={{ id: "boards", label: m(msg("Boards")), onPress: () => navigation.push("Boards") }}
+        />
+      )}
       <SavedViewsChip<IssueSavedViewScope>
         list="issue"
         matches={issueViewMatches}

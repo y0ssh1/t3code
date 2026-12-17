@@ -26,7 +26,11 @@ const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 const valid = Schema.is(BotInsight);
 const iso = (time: number) => DateTime.formatIso(DateTime.makeUnsafe(time));
 
-export type Feed = { sources: BotProjectExcerpts; digest: string; received: number };
+export type Feed = {
+  sources: readonly BotProjectExcerpts[number][];
+  digest: string;
+  received: number;
+};
 export function receive(
   config: BotComparisonConfig,
   input: Extract<BotWatchCommand, { type: "threads" }>,

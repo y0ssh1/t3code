@@ -24,16 +24,18 @@ const ApprovedProjects = Schema.NonEmptyArray(
 const Grant = Schema.NullOr(Schema.Struct({ watchId: Schema.String, projects: ApprovedProjects }));
 
 // Other connected servers may publish watches. None can choose which conversations leave this client.
-export function useProjectGrant(host: EnvironmentId, botId: string) {
+export function useProjectGrant(host: EnvironmentId, botId: string, boardId?: string) {
   return useLocalStorage(
-    `t3:bot-projects:${encodeURIComponent(host)}:${encodeURIComponent(botId)}`,
+    `t3:bot-projects:${encodeURIComponent(host)}:${encodeURIComponent(botId)}${boardId ? `:${boardId}` : ""}`,
     null,
     Grant,
   );
 }
 
 export function ProjectFeed({ host, watch }: { host: EnvironmentId; watch: BotWatchStatus }) {
-  const [grant] = useProjectGrant(host, watch.botId);
+  const [specific] = useProjectGrant(host, watch.botId, watch.boardId);
+  const [legacy] = useProjectGrant(host, watch.botId);
+  const grant = specific?.watchId === watch.watchId ? specific : legacy;
   const allowed = useAtomValue(serverEnvironment.changeBotWatch.permissionAtom(host));
   if (!allowed || grant?.watchId !== watch.watchId || watch.status === "paused" || !watch.feed)
     return null;
