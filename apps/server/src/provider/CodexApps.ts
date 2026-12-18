@@ -59,7 +59,10 @@ type AppTools = Effect.Success<ReturnType<typeof connect>>["tools"];
 
 function connections(tools: AppTools, name: string) {
   const tool = tools.find((entry) => entry.name === name);
-  const accounts = new Map<string, BotGmailOptions["accounts"][number] & { link: string }>();
+  const accounts = new Map<
+    string,
+    BotGmailOptions["accounts"][number] & { link: string; profileName?: string }
+  >();
   if (
     !Predicate.isObject(tool?.annotations) ||
     tool.annotations.readOnlyHint !== true ||
@@ -84,9 +87,12 @@ function connections(tools: AppTools, name: string) {
     if (previous) ambiguous.add(previous);
     owners.set(item.link_id, key);
     const label = typeof item.link_name === "string" ? item.link_name.slice(0, 96).trim() : "";
+    const profileName =
+      typeof item.profile_name === "string" ? item.profile_name.slice(0, 96).trim() : "";
     accounts.set(key, {
       email,
       link: item.link_id,
+      ...(profileName && { profileName }),
       ...(label && label !== email ? { label } : {}),
     });
   }
@@ -98,7 +104,7 @@ export const gmailAccounts = Effect.fn("CodexApps.gmailAccounts")(
   function* (launch: Launch) {
     const { tools } = yield* connect(launch, "gmail");
     return [...connections(tools, "gmail.get_profile").values()].map(
-      ({ link: _link, ...account }) => account,
+      ({ link: _link, profileName: _name, ...account }) => account,
     );
   },
   Effect.scoped,
@@ -239,11 +245,17 @@ export const makeMail = Effect.fn("CodexApps.makeMail")(function* (launch: Launc
       invalidate,
       mailbox: (address) => {
         const key = address.toLowerCase();
-        const link = profiles.get(key)?.link;
-        if (!link || search.get(key)?.link !== link || read.get(key)?.link !== link)
+        const profile = profiles.get(key);
+        if (
+          !profile ||
+          search.get(key)?.link !== profile.link ||
+          read.get(key)?.link !== profile.link
+        )
           return undefined;
+        const { link, profileName } = profile;
         return {
           identity: canonicalJsonDigest({ address: key, link }),
+          ...(profileName && { profileName }),
           drive: drive(key, link).pipe(Effect.onError(() => invalidate)),
           search: (query, page) =>
             call(gmailSearch, link, {
@@ -263,7 +275,7 @@ export const makeMail = Effect.fn("CodexApps.makeMail")(function* (launch: Launc
             call(gmailRead, link, {
               message_id: messageId,
               format: "metadata",
-              metadata_headers: ["From", "Subject", "Date"],
+              metadata_headers: ["From", "To", "Cc", "Subject", "Date"],
             }).pipe(Effect.onError(() => invalidate)),
         };
       },

@@ -86,6 +86,7 @@ export interface ProviderInstance {
       readonly mailbox: (address: string) =>
         | {
             readonly identity: string;
+            readonly profileName?: string;
             readonly search: (query: string, page?: string) => Effect.Effect<unknown, BotError>;
             readonly metadata: (messageId: string) => Effect.Effect<unknown, BotError>;
             readonly drive?: Effect.Effect<

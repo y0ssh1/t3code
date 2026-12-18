@@ -30,6 +30,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import * as ServerConfig from "../config.ts";
 import { FollowUp } from "./FollowUps.ts";
+import * as MailContext from "./MailContext.ts";
 
 const QueuedConversation = Schema.Struct({
   topic: SlackAlert.fields.topic,
@@ -330,6 +331,9 @@ export function botContext({ profile, thread }: { profile: Profile; thread: Bind
       : profile.gmail
         ? `For Gmail, use only the existing connection whose profile_email is ${JSON.stringify(profile.gmail)}${profile.gmailLinkId ? ` and link_id is ${JSON.stringify(profile.gmailLinkId)}` : ""}. Verify the account before reading. If missing, ambiguous or mismatched, stop and ask. Never search other mailboxes or fall back to a default.`
         : "No Gmail account is assigned. Do not access mail.",
+    profile.gmail
+      ? `For each mailbox, check its matching profile_name and the message headers before suggesting a reply or follow-up. ${MailContext.ownership} Distinguish work the bot tracks for others from tasks the mailbox owner needs to do.`
+      : undefined,
     thread.insightTopic && thread.issueUrl
       ? "Use t3_bot_read_linked_docs only for documents cited in this finding. Never use a different Drive connection."
       : drive?.length && !thread.slackAppTopic

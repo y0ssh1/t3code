@@ -21,6 +21,7 @@ Creating a bot leaves its inbox idle. Choose **Watch Gmail**, check just the acc
 
 - New mail is checked about once a minute without a model. T3 skips common verification codes, promotions, social updates and outgoing messages. Detection starts when you turn the watch on. The bot will not read another mailbox if the selected connection disappears.
 - Urgent requests take priority. Other mail waits about ten minutes to form a batch. Each review sends up to 12 short previews from **one** mailbox, the bot's purpose and notes, and any previous finding about the same conversation to the review model. The reviewer has no tools and cannot send mail or change read status.
+- The bot uses the mailbox address, available profile name and short From, To and Cc headers to work out who should respond. A copy of a request to someone else normally needs no action. A request addressed to you by name can still appear when you're on Cc. For shared inboxes or aliases, add the names and responsibilities you want the bot to recognize in **Bot context**.
 - Choose **Manual only** or a shared budget of 6, 12 or 24 automatic attempts per bot in a rolling 24 hours. At most four run per hour. **Review now with AI** checks one waiting batch outside that budget. A full queue waits for space.
 - **Investigate in a thread** opens a private T3 conversation for that finding. The thread uses the mailbox that supplied it. **Mark handled** and **Reopen** affect just the finding. Check the original before taking action.
 

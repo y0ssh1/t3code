@@ -176,6 +176,7 @@ const fixture = Effect.fn("test.watches")(function* (comparison = false, drive?:
       invalidate: Effect.void,
       mailbox: (address) => ({
         identity: inputs.changed === address ? "replacement" : address,
+        profileName: address === first ? "Alex Orders" : "Riley Returns",
         drive: Effect.sync(() => ({
           identity: canonicalJsonDigest(inputs.replacement ? "new" : address),
           message: (id: string) =>
@@ -238,6 +239,9 @@ const fixture = Effect.fn("test.watches")(function* (comparison = false, drive?:
               subject: comparison ? inputs.subject : inputs.urgent ? "Urgent" : "Order",
               snippet: `Question for ${address}`,
               from_: inputs.sender,
+              to: address === first ? ["Supplier <preorders@example.com>"] : [address],
+              cc: address === first ? ["Alex Orders " + address] : [],
+              bcc: ["private@example.com"],
             };
             return {
               emails: [
@@ -267,7 +271,13 @@ const fixture = Effect.fn("test.watches")(function* (comparison = false, drive?:
                   thread_id: threadId,
                   label_ids: ["INBOX"],
                   snippet: "Expected dispatch at 11:15",
-                  payload: { body: { content: "Never send the complete message" } },
+                  payload: {
+                    headers: [
+                      { name: "To", value: "Supplier <preorders@example.com>" },
+                      { name: "cC", value: `Alex Orders <${first.toUpperCase()}>` },
+                    ],
+                    body: { content: "Never send the complete message" },
+                  },
                 },
               ],
             };
@@ -275,7 +285,21 @@ const fixture = Effect.fn("test.watches")(function* (comparison = false, drive?:
         metadata: (id) =>
           inputs.removed && address === first
             ? Effect.fail(new BotError({ reason: "gmail" }))
-            : Effect.succeed({ id, thread_id: "000000ab", label_ids: ["INBOX"] }),
+            : Effect.succeed({
+                id,
+                thread_id: "000000ab",
+                label_ids: ["INBOX"],
+                payload: {
+                  headers:
+                    address === first
+                      ? [
+                          { name: "Cc", value: "group@example.com, ".repeat(16) },
+                          { name: "CC", value: `Alex Orders <${address.toUpperCase()}>` },
+                          { name: "Bcc", value: "private@example.com" },
+                        ]
+                      : [],
+                },
+              }),
       }),
     }),
     reviewBot: {
@@ -673,6 +697,8 @@ describe("Opt-in bot watches", () => {
         assert.lengthOf(prompts, 2);
         assert.include(prompts[1]!, "Check the promised dispatch");
         assert.include(prompts[1]!, "Expected dispatch");
+        assert.include(prompts[1]!, '"recipientRole":"cc"');
+        assert.include(prompts[1]!, '"recipientName":"Alex Orders"');
         assert.notInclude(prompts[1]!, "Never send the complete message");
         assert.equal(inputs.threadReads, 1);
         assert.deepEqual((yield* bots.read()).threads, []);
@@ -874,6 +900,9 @@ describe("Opt-in bot watches", () => {
       );
       assert.equal(firstReview.details?.waiting, 1);
       assert.include(prompts[0]!, first);
+      assert.include(prompts[0]!, '"recipientRole":"sender"');
+      assert.include(prompts[0]!, '"recipientRole":"cc"');
+      assert.include(prompts[0]!, '"recipientName":"Alex Orders"');
       assert.notInclude(prompts[0]!, second);
       inputs.reply = [0, 77];
       yield* watches.change({ type: "review", ...ref });
@@ -904,13 +933,23 @@ describe("Opt-in bot watches", () => {
       assert.equal(initial.details?.waiting, 1);
       assert.equal(initial.details?.automatic, 1);
       assert.lengthOf(prompts, 1);
-      assert.include(prompts[0]!, first);
+      assert.include(prompts[0]!, `"recipient":"${first}"`);
+      assert.include(prompts[0]!, '"recipientName":"Alex Orders"');
+      assert.include(prompts[0]!, '"recipientRole":"cc"');
+      assert.include(prompts[0]!, '"to":"Supplier <preorders@example.com>"');
+      assert.include(prompts[0]!, '"cc":"group@example.com');
+      assert.notInclude(prompts[0]!, first.toUpperCase());
+      assert.notInclude(prompts[0]!, "private@example.com");
+      assert.notInclude(JSON.stringify(initial), "group@example.com");
       assert.notInclude(prompts[0]!, second);
       assert.notInclude(prompts[0]!, "123456");
       yield* watches.change({ type: "review", ...ref });
       const reviewed = yield* read("watching");
       assert.lengthOf(prompts, 2);
-      assert.include(prompts[1]!, second);
+      assert.include(prompts[1]!, `"recipient":"${second}"`);
+      assert.include(prompts[1]!, '"recipientRole":"to"');
+      assert.include(prompts[1]!, '"recipientName":"Riley Returns"');
+      assert.notInclude(prompts[1]!, "Alex Orders");
       assert.notInclude(prompts[1]!, first);
       assert.equal(reviewed.pending, 2);
       assert.equal(reviewed.details?.tokens, 64);

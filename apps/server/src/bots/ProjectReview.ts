@@ -10,6 +10,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as FollowUps from "./FollowUps.ts";
 import type { Profile } from "./BotStore.ts";
+import type * as MailContext from "./MailContext.ts";
 import { previousFinding, type Watch } from "./WatchState.ts";
 
 type Source = Exclude<BotEvidence, { kind: "issue" }>;
@@ -17,6 +18,7 @@ export type Observation = {
   source: Source;
   text: string;
   links: readonly string[];
+  mail?: ReturnType<typeof MailContext.headers>;
   linkedDocs?: readonly { title: string; excerpt: string }[];
 };
 const normalize = (text: string) => text.normalize("NFKC").toLowerCase();

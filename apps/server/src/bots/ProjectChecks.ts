@@ -17,6 +17,7 @@ import type { GitHubProjects } from "./GitHubProjects.ts";
 import * as FollowUps from "./FollowUps.ts";
 import * as MailChecks from "./MailChecks.ts";
 import * as LinkedDocs from "./LinkedDocs.ts";
+import * as MailContext from "./MailContext.ts";
 import { planReview, type Observation } from "./ProjectReview.ts";
 import { budget, type Watch } from "./WatchState.ts";
 
@@ -112,6 +113,10 @@ const mailForProject = Effect.fn("ProjectChecks.mailForProject")(function* (
                 subject: message.subject.slice(0, 200),
                 at: iso(time),
               },
+              mail: MailContext.headers(
+                MailContext.searchHeaders(box.address, message),
+                message.labels.includes("SENT"),
+              ),
               text: message.snippet.slice(0, 480),
               links: [],
             });
@@ -152,26 +157,34 @@ const compare = Effect.fn("ProjectChecks.compare")(function* (input: {
   slots: number;
   config: BotComparisonConfig;
   profile: Profile;
+  gmail: Gmail;
   now: number;
   reviewer: Reviewer;
   onUsage: (tokens: number) => void;
 }) {
   const { batch, config, profile, now, reviewer, onUsage } = input;
+  const recipient = batch[0]?.address;
   const text = yield* encode({
     task: "Compare each open GitHub issue with its dated observations. Target is a review date, not the due date of every intermediate step. Candidate is not an assignee. Choose LATER for a promised future update that fits before the review. Check at that milestone. It is normal for the issue to still be in progress. Do not ask for confirmation early. Choose NOW for a real conflict, a decision missing from the board, a review date at risk or a reported completion still marked in progress. Ask a specific question with facts and dates. Never treat a plan as completion. Omit resolved findings. A handled item needs a new decision to resurface. Use the zero-based index and evidence numbers from this issue only. Cite both sources when comparing. Without observations flag only actionable review timing and use empty evidence. No URLs, guesses or actions.",
     ...FollowUps.policy(now, input.slots > 0),
     language: config.locale,
     purpose: profile.purpose,
     notes: profile.memory,
+    ...(recipient && {
+      recipient,
+      recipientName: input.gmail.mailbox(recipient)?.profileName,
+      ownership: MailContext.ownership,
+    }),
     issues: batch.map((row, index) => ({
       index,
       ...row.facts,
       reviewWindow: row.date,
       previous: row.previous,
       followUp: FollowUps.context(row.recheck),
-      observations: row.evidence.map(({ source, text, linkedDocs }, evidence) => ({
+      observations: row.evidence.map(({ source, text, linkedDocs, mail }, evidence) => ({
         evidence,
         kind: source.kind,
+        ...mail,
         title: source.kind === "gmail" ? source.subject : source.title,
         at: FollowUps.localTime(source.at),
         excerpt: text,
@@ -282,6 +295,7 @@ export const scan = Effect.fn("ProjectChecks.scan")(function* (input: {
     batch: plan.batch,
     config,
     profile,
+    gmail,
     now,
     reviewer,
     onUsage: (n) => {
