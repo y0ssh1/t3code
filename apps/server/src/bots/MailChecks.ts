@@ -80,6 +80,10 @@ const queueLimit = 96;
 const previewKey = (box: Mailbox, id: string) => `${box.identity}:${id}`;
 type Preview = ReturnType<typeof MailContext.searchHeaders> & { subject: string; snippet: string };
 export type Previews = Map<string, Preview | { target: MailReplies.Target | null }>;
+export function previewFor(previews: Previews, box: Mailbox, id: string) {
+  const cached = previews.get(previewKey(box, id));
+  return cached && "subject" in cached ? cached : undefined;
+}
 export function discardOldPreviews(
   previews: Previews,
   mail: readonly Mailbox[],
@@ -616,8 +620,7 @@ export const review = Effect.fn("MailChecks.review")(function* (
           return null;
         }
         // Gmail can omit the excerpt in metadata mode, so fall back to the search preview.
-        const cached = previews.get(previewKey(box, c.id));
-        const preview = cached && "subject" in cached ? cached : undefined;
+        const preview = previewFor(previews, box, c.id);
         const m = {
           ...meta,
           from: meta.from || preview?.from || "",

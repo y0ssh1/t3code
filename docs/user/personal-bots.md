@@ -9,9 +9,9 @@ Select a bot to see Slack and Gmail requests together under **Needs attention**,
 
 Gmail replies in the original thread count automatically. In a different thread, T3 checks that you wrote to the original sender or the notification’s designated reply address. It looks for a direct reference to the original email, or a response that matches a single open request by case number or a specific subject. Writing to the same person about something else leaves the request open.
 
-For UNIIINC message notifications, open **Bot details → Sign in to UNIIINC** on the desktop running the Gmail watch. Use the UNIIINC account that received the message. T3 keeps this login separate for each watched mailbox. Opening a chat can mark it read in UNIIINC.
+For UNIIINC, T3 can confirm a reply from Gmail notifications alone. Keep both the company inbox and the team member’s inbox under active Gmail watches on the same server and Codex connection. Separate bots are fine. The member’s inbox must receive a copy of the original request and a later notification from the company named in the original greeting. T3 checks the UNIIINC conversation ID, sender, message and time, even when Gmail puts the notifications in separate threads. It compares these locally without passing mail between bots.
 
-The bot checks open requests against the original chat. It looks for the sender, message and time from the notification, followed by a reply from your side. A proposal, an intervening incoming message or an expired login can leave a request open. Choose **Disconnect** to stop checking and clear that login. For other services without a sent email, mark the notification handled yourself.
+If Gmail can’t confirm a reply, you can also let T3 check the chat. On the desktop running the Gmail watch, open **Bot details → Sign in to UNIIINC** and use the account that received the request. Opening a chat can mark it read in UNIIINC. Choose **Disconnect** to stop opening chats and clear that mailbox’s separate login. A proposal or another incoming message before the reply can leave a request open. For other services without a sent email, mark the notification handled yourself.
 
 Reading a message or saving a draft leaves the request open. These checks run even with **Manual only** and use no AI reviews. A new request in the same conversation can appear again.
 

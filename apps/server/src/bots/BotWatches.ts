@@ -472,7 +472,7 @@ export const make = Effect.fn("BotWatches.make")(function* () {
         previews.set(watch.watchId, preview);
         const scan = yield* MailChecks.collect(gmail, watch, now, preview);
         const { mail, unavailable: missing, scans } = scan;
-        chatReply = yield* chats.scan(watch, gmail, missing, scan.answered, now);
+        chatReply = yield* chats.scan(watch, gmail, scan, now, preview);
         if (chatReply) scan.answered.add(chatReply);
         answered = scan.answered;
         for (const event of scans) records.push({ event });
@@ -559,6 +559,7 @@ export const make = Effect.fn("BotWatches.make")(function* () {
               ? error.reason
               : "failed";
           if (!current || current.watchId !== watch.watchId) return Effect.succeed(null);
+          if (status !== "analysis") chats.clear(current);
           return publish(current, status).pipe(Effect.as(Math.min(60 * 2 ** failures++, 900)));
         }),
       );
@@ -587,6 +588,7 @@ export const make = Effect.fn("BotWatches.make")(function* () {
       watch.scope !== watchScope(profile, watch.config)
     ) {
       yield* FiberMap.remove(workers, id);
+      chats.clear(watch);
       previews.delete(id);
       feeds.delete(id);
       compared.delete(id);
@@ -801,6 +803,7 @@ export const make = Effect.fn("BotWatches.make")(function* () {
           yield* FiberMap.remove(workers, watchId);
           for (const address of watch.uniiinc ?? [])
             yield* chats.change(watch, address, false).pipe(Effect.ignore);
+          chats.clear(watch);
           yield* SubscriptionRef.update(state, (all) => all.filter((s) => s.watchId !== watchId));
           if (watch.config.kind === "gmail") yield* history.clear(watchId);
           return;

@@ -169,6 +169,7 @@ const fixture = Effect.fn("test.watches")(function* (comparison = false, drive?:
     }>(),
     headers: new Map<string, Record<string, string>>(),
     notification: "",
+    copies: new Array<{ id: string; email_ts: string; subject: string; body: string }>(),
     chatResult: "unanswered" as UniiincResult,
     requests: new Array<UniiincRequest>(),
   };
@@ -197,16 +198,21 @@ const fixture = Effect.fn("test.watches")(function* (comparison = false, drive?:
         identity: inputs.changed === address ? "replacement" : address,
         message: (id) =>
           Effect.sync(() => {
-            assert.equal(address, first);
+            const copy = inputs.copies.find((c) => c.id === id);
+            assert.equal(address, copy ? second : first);
             return {
               id,
-              thread_id: "000000ab",
+              thread_id: copy?.id ?? "000000ab",
+              internal_date: copy?.email_ts ?? String(now),
+              label_ids: ["INBOX"],
               payload: {
                 headers: Object.entries(inputs.headers.get(id) ?? {}).map(([name, value]) => ({
                   name,
                   value,
                 })),
-                parts: [{ mime_type: "text/plain", body: { content: inputs.notification } }],
+                parts: [
+                  { mime_type: "text/plain", body: { content: copy?.body ?? inputs.notification } },
+                ],
               },
             };
           }),
@@ -282,6 +288,16 @@ const fixture = Effect.fn("test.watches")(function* (comparison = false, drive?:
               cc: address === first ? ["Alex Orders " + address] : [],
               bcc: ["private@example.com"],
             };
+            if (address === second && inputs.copies.length)
+              return {
+                emails: inputs.copies.map(({ id, email_ts, subject }) => ({
+                  ...msg,
+                  id,
+                  thread_id: id,
+                  email_ts,
+                  subject,
+                })),
+              };
             return {
               emails: [
                 ...(address === first ? inputs.firstMailbox.map((m) => ({ ...msg, ...m })) : []),
@@ -415,8 +431,9 @@ const fixture = Effect.fn("test.watches")(function* (comparison = false, drive?:
     status: BotWatchStatus["status"],
     from = watches,
     ready: (w: BotWatchStatus) => boolean = () => true,
+    botId: string = bot.id,
   ) =>
-    from.subscribe({ botId: bot.id }).pipe(
+    from.subscribe({ botId }).pipe(
       Stream.map((all) => all[0]),
       Stream.filter((w): w is BotWatchStatus => w?.status === status && ready(w)),
       Stream.runHead,
@@ -1074,6 +1091,101 @@ describe("Opt-in bot watches", () => {
       yield* read("watching");
       assert.equal(inputs.requests.at(-1)?.action.type, "disconnect");
       assert.lengthOf(prompts, 1);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("matches an authenticated UNIIINC reply copied to a separately watched mailbox", () =>
+    Effect.gen(function* () {
+      const { watches, read, inputs, prompts, bots, reload, reads } = yield* fixture();
+      const member = { ...bot, id: "member", name: "Member" };
+      yield* bots.save({ profiles: [bot, member], threads: [] });
+      yield* reload;
+      const chat = "3bede5a2-2abc-4c21-82ee-a951d1cab5f0";
+      const subject = (sender: string) => sender + "さんからメッセージが届きました";
+      const body = (recipient: string, sender: string, text: string, id = chat) =>
+        [
+          "UNIIINC. (https://uniiinc.app/)",
+          recipient + "さん",
+          "",
+          sender + " から メッセージ が届きました。",
+          "",
+          text,
+          "",
+          "メッセージをみる",
+          "(https://uniiinc.app/maker/chat/?threadId=" + id + ")",
+          "",
+          "本メールは送信専用です。",
+        ].join("\n");
+      inputs.sender = '"UNIIINC." noreply@uniiinc.app';
+      const headers = (to: string, title: string, at: number) => ({
+        From: '"UNIIINC." <noreply@uniiinc.app>',
+        To: to,
+        Subject: title,
+        Date: DateTime.formatIso(DateTime.makeUnsafe(at)),
+        "Authentication-Results":
+          "mx.google.com; dkim=pass header.i=@uniiinc.app header.s=s; dmarc=pass header.from=uniiinc.app",
+      });
+      inputs.subject = subject("営業部");
+      inputs.notification = body("自社 ", "営業部", "ご都合は？");
+      inputs.headers.set("123456ab", headers(first, inputs.subject, now));
+      const copy = (id: string, sender: string, at: number, text: string, thread = chat) => {
+        const title = subject(sender);
+        inputs.copies.unshift({
+          id,
+          email_ts: String(at),
+          subject: title,
+          body: body("", sender, text, thread),
+        });
+        const values = headers(second, title, at);
+        inputs.headers.set(id, values);
+        return values;
+      };
+      copy("00000001", "営業部", now, "ご都合は？");
+      const watch = (botId: string, address: string) =>
+        watches.change({
+          type: "start",
+          botId,
+          config: { ...config, accounts: [address], limit: 0 },
+        });
+      yield* watch(member.id, second);
+      yield* read("watching", watches, undefined, member.id);
+      yield* watch(bot.id, first);
+      const { watchId } = yield* read("watching");
+      const ref = { botId: bot.id, watchId };
+      yield* watches.change({ ...ref, type: "review" });
+      const original = (yield* read("watching")).details!.alerts[0]!;
+      const minute = Effect.gen(function* () {
+        yield* TestClock.adjust("1 minute");
+        const at = DateTime.formatIso(yield* DateTime.now);
+        const checked = (w: BotWatchStatus) => w.details?.checkedAt === at;
+        yield* read("watching", watches, checked, member.id);
+        return yield* read("watching", watches, checked);
+      });
+      const advance = Effect.gen(function* () {
+        yield* minute;
+        yield* minute;
+        return yield* minute;
+      });
+      copy("00000002", "自社", now + 1000, "別件です", "fa017be4-379a-4d62-9803-cb29b6e2b467");
+      copy("00000003", "自社", now + 2000, "未確認")["Authentication-Results"] =
+        "mx.google.com; dkim=fail";
+      assert.equal((yield* advance).pending, 1);
+      copy("00000004", "自社", now + 181000, "来週お願いします");
+      assert.equal((yield* advance).pending, 0);
+      yield* watches.change({
+        type: "resolve",
+        ...ref,
+        topic: original.topic,
+        version: original.version,
+        done: false,
+      });
+      assert.equal((yield* advance).pending, 1);
+      copy("00000005", "自社", now + 541000, "追記です");
+      assert.equal((yield* advance).pending, 0);
+      assert.isEmpty(inputs.requests);
+      assert.lengthOf(prompts, 1);
+      assert.notInclude(prompts[0]!, second);
+      assert.notInclude(reads, unused);
     }).pipe(Effect.provide(layer)),
   );
 
