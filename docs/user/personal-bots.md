@@ -4,6 +4,8 @@ Open **Bots** from the sidebar or use **Open bots** in the command palette. Sele
 
 Slack and Gmail use each watch’s model for automatic reviews and **Review now with AI**. When you choose **Investigate in a thread**, a new thread uses the model selected at the top of the bot page. If that model uses a different connection, T3 keeps the watch’s model and connection. Reopening a thread keeps its current model.
 
+To keep the app in English and get reviews in Japanese, set `"botReviewLanguage": "ja"` in `<t3-home>/userdata/settings.json` on the server that runs the bots. This applies to new Gmail, Slack and project findings and follow-ups, including those from existing watches. It leaves previous findings, source text and public Slack replies unchanged. Remove the setting to use the language saved with each watch.
+
 ## Keep requests separate
 
 - For email, choose **Gmail accounts** and select the mailboxes you want to review together. If you use multiple local Codex connections, choose one first. The picker reads connected account names and addresses without opening mail or starting a model turn. You can also choose **Enter manually** and paste comma-separated addresses.

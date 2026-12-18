@@ -29,6 +29,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as ServerConfig from "../config.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as BotStore from "./BotStore.ts";
@@ -37,6 +38,7 @@ import * as BotWatches from "./BotWatches.ts";
 
 const layer = Layer.mergeAll(
   BotStore.layer,
+  ServerSettings.ServerSettingsService.layerTest(),
   ProviderInstallationGate.layer,
   ProviderInstanceRegistry.layerEmpty,
 ).pipe(
@@ -682,6 +684,9 @@ describe("Opt-in bot watches", () => {
         yield* read("watching", restarted);
         inputs.recheckAt = "";
         assert.lengthOf(prompts, 1);
+        assert.include(prompts[0]!, '"language":"en"');
+        const settings = yield* ServerSettings.ServerSettingsService;
+        yield* settings.updateSettings({ botReviewLanguage: "ja" });
         assert.equal(inputs.threadReads, 0);
         yield* TestClock.adjust("1 minute");
         const ready = yield* read("watching", restarted, (w) => w.pending === 1);
@@ -695,6 +700,8 @@ describe("Opt-in bot watches", () => {
         assert.deepEqual(ready.details?.followUps, []);
         assert.equal(ready.details?.automatic, 2);
         assert.lengthOf(prompts, 2);
+        assert.include(prompts[1]!, '"language":"ja"');
+        assert.equal(ready.details?.config.locale, "en");
         assert.include(prompts[1]!, "Check the promised dispatch");
         assert.include(prompts[1]!, "Expected dispatch");
         assert.include(prompts[1]!, '"recipientRole":"cc"');

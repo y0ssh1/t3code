@@ -57,6 +57,7 @@ export const make = Effect.fn("BotWatches.make")(function* () {
   const registry = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
   const gate = yield* ProviderInstallationGate.ProviderInstallationGate;
   const store = yield* BotStore.BotRegistry;
+  const reviewConfig = yield* BotStore.makeReviewConfig();
   const disk = yield* WatchState.make();
   const history = yield* MailHistory.make();
   const uuid = (yield* SecureRandom.SecureRandom).uuidV4().pipe(Effect.orDie);
@@ -354,6 +355,7 @@ export const make = Effect.fn("BotWatches.make")(function* () {
       }
       yield* publish(watch, "checking");
     }
+    const config = yield* reviewConfig(watch.config);
     return yield* withProvider(watch.config, (gmail, reviewer) =>
       Effect.gen(function* () {
         const blocked: string[] = [];
@@ -422,7 +424,7 @@ export const make = Effect.fn("BotWatches.make")(function* () {
             reserve ? "checking" : blockedAccounts.length ? "gmail" : "watching",
           );
         }, store.write.withPermit);
-        if (watch.config.kind === "project") {
+        if (config.kind === "project") {
           if (!feed) return yield* stale();
           const cache: LinkedDocs.Cache = documents.get(watch.watchId) ?? new Map();
           for (const [key, item] of cache) {
@@ -431,7 +433,7 @@ export const make = Effect.fn("BotWatches.make")(function* () {
           documents.set(watch.watchId, cache);
           yield* ProjectChecks.scan({
             watch,
-            config: watch.config,
+            config,
             profile,
             feed,
             now,
@@ -478,7 +480,7 @@ export const make = Effect.fn("BotWatches.make")(function* () {
           gmail,
           reviewer,
           profile,
-          pass,
+          { ...pass, config },
           box,
           now,
           manual,

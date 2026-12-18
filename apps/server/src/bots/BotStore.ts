@@ -29,6 +29,7 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import * as ServerConfig from "../config.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import { FollowUp } from "./FollowUps.ts";
 import * as MailContext from "./MailContext.ts";
 
@@ -105,6 +106,20 @@ const decode = Schema.decodeUnknownEffect(Schema.fromJsonString(Registry));
 const encode = Schema.encodeEffect(Schema.fromJsonString(Registry, { space: 2 }));
 export type Profile = typeof Profile.Type;
 export type Binding = typeof Binding.Type;
+
+// Only the reviewer sees the override. The saved Slack source participates in scope revisions.
+export const makeReviewConfig = Effect.fn("BotStore.makeReviewConfig")(function* () {
+  const settings = yield* ServerSettings.ServerSettingsService;
+  return Effect.fn("BotStore.reviewConfig")(function* <T extends { readonly locale: string }>(
+    config: T,
+  ) {
+    const language = yield* settings.getSettings.pipe(
+      Effect.map((s) => s.botReviewLanguage),
+      Effect.orElseSucceed(() => undefined),
+    );
+    return language && language !== config.locale ? { ...config, locale: language } : config;
+  });
+});
 
 export function joinLegacyBoard(
   boards: readonly ProjectBoard[],

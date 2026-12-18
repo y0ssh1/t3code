@@ -15,6 +15,7 @@ import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as ServerConfig from "../config.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as BotStore from "./BotStore.ts";
@@ -682,12 +683,12 @@ describe("Slack watches", () => {
     () =>
       Effect.gen(function* () {
         const store = yield* BotStore.BotRegistry;
-        const profile = { id: "demo", name: "Demo", slack, slackState };
+        const profile = { id: "demo", name: "Demo", slack: { ...slack, locale: "en" }, slackState };
         yield* store.save({ profiles: [profile], threads: [] });
         const retired = yield* SlackChecks;
         const gate = yield* ProviderInstallationGate.ProviderInstallationGate;
         yield* gate.setInstallationResolver(() => Effect.interrupt);
-        let calls = 0;
+        const languages: string[] = [];
         const monitor = yield* SlackMonitor.make().pipe(
           Effect.provideService(
             SlackChecks,
@@ -696,8 +697,8 @@ describe("Slack watches", () => {
               verify: () => Effect.succeed({ identity }),
               scan: (source, options) => {
                 const { slackState } = source;
-                calls++;
-                return calls === 1
+                languages.push(source.slack.locale);
+                return languages.length === 1
                   ? retired.scan(source, options)
                   : Effect.succeed({
                       ...slackState,
@@ -718,7 +719,7 @@ describe("Slack watches", () => {
         yield* monitor.start;
         yield* waitFor("unavailable");
         yield* TestClock.adjust("59 seconds");
-        assert.equal(calls, 1);
+        assert.deepEqual(languages, ["ja"]);
         yield* TestClock.adjust("1 second");
         const visible = yield* waitFor("watching");
         assert.deepEqual(visible[0]?.alerts, [alert]);
@@ -729,6 +730,8 @@ describe("Slack watches", () => {
         assert.deepEqual(summary[0]?.review, { waiting: 0, automatic: 0 });
         assert.equal(summary[0]?.pending, 1);
         assert.equal(summary[0]?.latest, alert.timestamp);
+        const settings = yield* ServerSettings.ServerSettingsService;
+        yield* settings.updateSettings({ botReviewLanguage: null });
         yield* TestClock.adjust("1 minute");
         const next = yield* monitor.subscribe({ botId: profile.id }).pipe(
           Stream.filter((rows) => rows[0]?.checkedAt !== visible[0]?.checkedAt),
@@ -738,6 +741,7 @@ describe("Slack watches", () => {
         assert.equal(next[0]?.pending, 1);
         const saved = (yield* store.read()).profiles[0]!;
         assert.deepEqual(saved.slackState?.alerts, [alert]);
+        assert.equal(saved.slack?.locale, "en");
         const paused = { ...saved, slackPaused: true };
         yield* store.write.withPermit(
           Effect.andThen(
@@ -747,7 +751,7 @@ describe("Slack watches", () => {
         );
         yield* waitFor("paused");
         yield* TestClock.adjust("10 minutes");
-        assert.equal(calls, 3);
+        assert.deepEqual(languages, ["ja", "ja", "en"]);
         const stopped = SlackMonitor.changeSource(paused, null, since);
         yield* store.save({ profiles: [stopped], threads: [] });
         yield* monitor.configure(stopped, "replace");
@@ -762,6 +766,9 @@ describe("Slack watches", () => {
               ServerConfig.layerTest(".", { prefix: "t3-slack-watch-test-" }).pipe(
                 Layer.provideMerge(NodeServices.layer),
               ),
+            ),
+            Layer.merge(
+              ServerSettings.ServerSettingsService.layerTest({ botReviewLanguage: "ja" }),
             ),
             Layer.merge(
               checksLayer.pipe(

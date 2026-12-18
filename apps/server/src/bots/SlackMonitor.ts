@@ -96,6 +96,7 @@ export function changeSource(
 
 export const make = Effect.fn("SlackMonitor.make")(function* () {
   const store = yield* BotStore.BotRegistry;
+  const reviewConfig = yield* BotStore.makeReviewConfig();
   const checks = yield* SlackChecks.SlackChecks;
   const workers = yield* FiberMap.make<string>();
   const slots = yield* Semaphore.make(3);
@@ -231,7 +232,7 @@ export const make = Effect.fn("SlackMonitor.make")(function* () {
       return null;
     const source = {
       ...profile,
-      slack: profile.slack,
+      slack: yield* reviewConfig(profile.slack),
       slackState: { ...profile.slackState, ...progress.get(id) },
     };
     const now = DateTime.toEpochMillis(yield* DateTime.now);
