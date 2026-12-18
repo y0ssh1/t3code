@@ -14,6 +14,8 @@ import {
   BotWatchCommand,
   BotGmailInput,
   BotGmailOptions,
+  BotMailHistory,
+  BotMailHistoryInput,
   BotDriveInput,
   BotDriveAccounts,
   SlackAppCommand,
@@ -789,6 +791,7 @@ export const WS_METHODS = {
   boardsOpen: "boards.open",
   botsList: "bots.list",
   botsGmailAccounts: "bots.gmailAccounts",
+  botsMailHistory: "bots.mailHistory",
   botsDriveAccounts: "bots.driveAccounts",
   botsSlackChannels: "bots.slackChannels",
   botsChange: "bots.change",
@@ -1684,6 +1687,11 @@ const WsBotsDriveAccountsRpc = Rpc.make(WS_METHODS.botsDriveAccounts, {
 const WsBotsGmailAccountsRpc = Rpc.make(WS_METHODS.botsGmailAccounts, {
   payload: BotGmailInput,
   success: BotGmailOptions,
+  error: BotRpcError,
+});
+const WsBotsMailHistoryRpc = Rpc.make(WS_METHODS.botsMailHistory, {
+  payload: BotMailHistoryInput,
+  success: BotMailHistory,
   error: BotRpcError,
 });
 const WsBotsChangeRpc = Rpc.make(WS_METHODS.botsChange, {
@@ -2869,6 +2877,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsBoardsOpenRpc,
   WsBotsListRpc,
   WsBotsGmailAccountsRpc,
+  WsBotsMailHistoryRpc,
   WsBotsDriveAccountsRpc,
   WsBotsSlackChannelsRpc,
   WsBotsChangeRpc,

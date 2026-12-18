@@ -55,7 +55,7 @@ export class PersonalBots extends Context.Service<
     readonly boards: Effect.Success<ReturnType<typeof ProjectBoards.make>>;
     readonly watches: Pick<
       Effect.Success<ReturnType<typeof BotWatches.make>>,
-      "subscribe" | "change"
+      "subscribe" | "change" | "mailHistory"
     >;
     readonly slackApps: Pick<
       Effect.Success<ReturnType<typeof SlackApps.make>>,

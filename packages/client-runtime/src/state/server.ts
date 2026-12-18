@@ -2619,6 +2619,11 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:personal-bots:watches",
       tag: WS_METHODS.botsWatch,
     }),
+    botMailHistory: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:personal-bots:mail-history",
+      tag: WS_METHODS.botsMailHistory,
+      staleTimeMs: 0,
+    }),
     changeBotWatch: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:personal-bots:watch:change",
       tag: WS_METHODS.botsWatchChange,

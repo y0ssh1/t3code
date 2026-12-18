@@ -357,6 +357,7 @@ it.effect(
         slack: () => Stream.empty,
         watches: {
           subscribe: () => Stream.empty,
+          mailHistory: () => Effect.die("unexpected Gmail history lookup"),
           change: () => Effect.die("unexpected change to a personal watch"),
         },
         project: () => Effect.die("unexpected project lookup"),

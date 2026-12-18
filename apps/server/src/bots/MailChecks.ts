@@ -10,15 +10,18 @@ import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import type { Profile } from "./BotStore.ts";
 import * as FollowUps from "./FollowUps.ts";
 import * as LinkedDocs from "./LinkedDocs.ts";
+import type * as MailHistory from "./MailHistory.ts";
 import { priority } from "./SlackReview.ts";
 import {
   budget,
   followUps,
   previousFinding,
+  recordsMailInputs,
   type Mailbox,
   type Watch,
   type Candidate,
@@ -179,6 +182,7 @@ const scanPage = Effect.fn("MailChecks.scanPage")(function* (
   since: number,
   now: number,
   previews: Previews,
+  items: MailHistory.Detection[],
 ) {
   if (box.queue.length >= 96) return box;
   const after = Math.floor(Math.max(since, box.through - 5 * minute) / 1000) - 1;
@@ -190,7 +194,9 @@ const scanPage = Effect.fn("MailChecks.scanPage")(function* (
   const latest = new Set<string>();
   for (const message of page.emails) {
     const thread = message.thread_id ?? message.id;
+    const ref = { messageId: message.id, threadId: thread };
     if (latest.has(thread)) {
+      if (!seen.has(message.id)) items.push({ ...ref, outcome: "superseded" });
       seen.add(message.id);
       continue;
     }
@@ -198,26 +204,48 @@ const scanPage = Effect.fn("MailChecks.scanPage")(function* (
     if (seen.has(message.id)) continue;
     seen.add(message.id);
     if (ignore(message.labels)) {
-      if (message.labels.includes("SENT")) queue.delete(thread);
+      const sent = message.labels.includes("SENT");
+      const replaced = sent && queue.get(thread);
+      items.push({
+        ...ref,
+        outcome: sent ? "sent" : "filtered",
+        ...(replaced && { replaces: replaced.id }),
+      });
+      if (sent) queue.delete(thread);
       continue;
     }
-    if (sensitive(message.subject + " " + message.snippet)) continue;
+    if (sensitive(message.subject + " " + message.snippet)) {
+      items.push({ outcome: "sensitive" });
+      continue;
+    }
     const at = timestamp(message.email_ts) ?? (yield* readMetadata(reader, message.id)).at;
     if (at === undefined) return yield* new BotError({ reason: "gmail" });
     const previous = queue.get(thread);
-    if (at < since || (previous && previous.at >= at)) continue;
+    if (at < since) continue;
+    if (previous && previous.at >= at) {
+      items.push({ ...ref, outcome: "superseded" });
+      continue;
+    }
     previews.set(previewKey(box, message.id), {
       from: message.from_.slice(0, 180),
       subject: message.subject.slice(0, 200),
       snippet: message.snippet.slice(0, 550),
     });
-    const urgent = priority(message.subject + " " + message.snippet, box.address, "mail");
+    const urgent =
+      priority(message.subject + " " + message.snippet, box.address, "mail") || !!previous?.recheck;
+    items.push({
+      ...ref,
+      outcome: "queued",
+      receivedAt: at,
+      priority: urgent,
+      ...(previous && { replaces: previous.id }),
+    });
     queue.set(thread, {
       id: message.id,
       thread,
       at,
       queuedAt: previous?.queuedAt ?? now,
-      priority: urgent || !!previous?.recheck,
+      priority: urgent,
     });
   }
   const next = page.next_page_token;
@@ -239,16 +267,22 @@ export const collect = Effect.fn("MailChecks.collect")(function* (
   previews: Previews,
 ) {
   const unavailable: string[] = [];
+  const scans: MailHistory.Event[] = [];
   const mail = yield* Effect.forEach(
     watch.mail,
-    (box) =>
+    (box, mailbox) =>
       Effect.gen(function* () {
         const reader = gmail.mailbox(box.address);
         if (!reader || reader.identity !== box.identity) {
           unavailable.push(box.address);
           return box;
         }
-        return yield* scanPage(reader, box, watch.since, now, previews).pipe(
+        const items: MailHistory.Detection[] = [];
+        return yield* scanPage(reader, box, watch.since, now, previews, items).pipe(
+          Effect.tap(() => {
+            if (items.length) scans.push({ type: "scan", mailbox, items });
+            return Effect.void;
+          }),
           Effect.catch(() => {
             unavailable.push(box.address);
             if (!box.page) return Effect.succeed(box);
@@ -260,11 +294,16 @@ export const collect = Effect.fn("MailChecks.collect")(function* (
     { concurrency: 2 },
   );
   discardOldPreviews(previews, mail);
-  return { mail, unavailable };
+  return { mail, unavailable, scans };
 });
 
 const readyForReview = (m: Candidate, now: number, manual: boolean) =>
   (!m.recheck || m.recheck.at <= now) && (manual || !m.retryAt || m.retryAt <= now);
+
+export const reviewOrder = (now: number) => (a: Candidate, b: Candidate) =>
+  Number((a.retryAt ?? 0) > now) - Number((b.retryAt ?? 0) > now) ||
+  Number(b.priority) - Number(a.priority) ||
+  a.queuedAt - b.queuedAt;
 
 export function nextMailbox(
   watch: Watch,
@@ -296,6 +335,17 @@ export function nextMailbox(
 
 const topicFor = (watch: Watch, box: Mailbox, candidate: Candidate) =>
   canonicalJsonDigest([watch.watchId, box.identity, candidate.thread]);
+function decision(c: Candidate, result: MailHistory.Decision) {
+  return {
+    messageId: c.id,
+    threadId: c.thread,
+    receivedAt: c.at,
+    queuedAt: c.queuedAt,
+    priority: c.priority,
+    ...(c.recheck && { previousFollowUpId: c.recheck.id }),
+    ...result,
+  };
+}
 const iso = (time: number) => DateTime.formatIso(DateTime.makeUnsafe(time));
 export const review = Effect.fn("MailChecks.review")(function* (
   gmail: Gmail,
@@ -312,17 +362,12 @@ export const review = Effect.fn("MailChecks.review")(function* (
 ) {
   const reader = gmail.mailbox(box.address);
   if (!reader || reader.identity !== box.identity) return yield* new BotError({ reason: "scope" });
-  const failed = new Set<string>();
+  const decisions = new Map<string, MailHistory.Decision>();
   const selection = LinkedDocs.selected(profile, watch, box.address);
   const linked = selection ? yield* LinkedDocs.review(reader, selection, driveErrors) : undefined;
   const batch = box.queue
     .filter((m) => readyForReview(m, now, manual))
-    .toSorted(
-      (a, b) =>
-        Number((a.retryAt ?? 0) > now) - Number((b.retryAt ?? 0) > now) ||
-        Number(b.priority) - Number(a.priority) ||
-        a.queuedAt - b.queuedAt,
-    )
+    .toSorted(reviewOrder(now))
     .slice(0, 12);
   const entries = yield* Effect.forEach(
     batch,
@@ -335,10 +380,17 @@ export const review = Effect.fn("MailChecks.review")(function* (
           ),
         );
         if (!meta) {
-          if (meta === undefined) failed.add(c.id);
+          decisions.set(
+            c.id,
+            meta === null
+              ? { outcome: "superseded" }
+              : now - c.queuedAt < 24 * 60 * minute
+                ? { outcome: "retry", retryAt: now + 15 * minute }
+                : { outcome: "expired" },
+          );
           return null;
         }
-        // Gmail may omit the excerpt in metadata mode. Keep search previews in memory only.
+        // Gmail can omit the excerpt in metadata mode, so fall back to the search preview.
         const preview = previews.get(previewKey(box, c.id));
         const m = {
           ...meta,
@@ -347,7 +399,11 @@ export const review = Effect.fn("MailChecks.review")(function* (
           snippet: meta.snippet || preview?.snippet || "",
         };
         if (m.thread && m.thread !== c.thread) return yield* new BotError({ reason: "scope" });
-        if (ignore(m.labels) || sensitive(m.subject + " " + m.snippet)) return null;
+        const filtered = ignore(m.labels);
+        if (filtered || sensitive(m.subject + " " + m.snippet)) {
+          decisions.set(c.id, { outcome: filtered ? "filtered" : "sensitive" });
+          return null;
+        }
         const documents =
           linked &&
           selection &&
@@ -389,11 +445,15 @@ export const review = Effect.fn("MailChecks.review")(function* (
   const messages = entries.filter((entry) => entry !== null);
   const updates: BotInsight[] = [];
   const scheduled = new Map<string, FollowUps.FollowUp>();
+  let replay: MailHistory.Replay | undefined;
   const slots =
     watch.config.limit && reader.latestInThread
       ? FollowUps.limit -
         followUps(watch).length +
-        batch.filter((m) => m.recheck && !failed.has(m.id)).length
+        batch.filter((m) => {
+          const outcome = decisions.get(m.id)?.outcome;
+          return m.recheck && outcome !== "retry" && outcome !== "expired";
+        }).length
       : 0;
   if (messages.length) {
     const prompt = yield* encode({
@@ -412,17 +472,36 @@ export const review = Effect.fn("MailChecks.review")(function* (
       messages: messages.map((entry, index) => ({ index, ...entry.text })),
     }).pipe(Effect.mapError(BotError.wrap("analysis")));
     yield* reserve();
-    const results = yield* reviewer.assess({
-      modelSelection: watch.config.modelSelection,
-      prompt,
-      onUsage,
-    });
+    const response = yield* reviewer
+      .assess({
+        modelSelection: watch.config.modelSelection,
+        prompt,
+        onUsage,
+      })
+      .pipe(Effect.result);
+    if (Result.isFailure(response)) {
+      return {
+        error: response.failure,
+        items: messages.map(({ candidate }, index) =>
+          decision(candidate, { outcome: "failed", index }),
+        ),
+      };
+    }
+    const results = response.success;
+    if (recordsMailInputs(watch)) replay = { prompt, alerts: results };
+    for (const [index, entry] of messages.entries())
+      decisions.set(entry.candidate.id, { outcome: "skipped", index });
     const used = new Set<number>();
     for (const r of results) {
       const entry = messages[r.index];
       if (!entry || used.has(r.index)) continue;
+      const id = entry.candidate.id;
+      decisions.set(id, { outcome: "invalid", index: r.index });
       if (r.recheckAt != null) {
-        if (scheduled.size >= slots) continue;
+        if (scheduled.size >= slots) {
+          decisions.set(id, { outcome: "limit", index: r.index });
+          continue;
+        }
         const plan = FollowUps.plan(
           r,
           { kind: "gmail", address: box.address, messageId: entry.candidate.id },
@@ -430,7 +509,13 @@ export const review = Effect.fn("MailChecks.review")(function* (
           entry.candidate.recheck,
         );
         if (plan) {
-          scheduled.set(entry.candidate.id, plan);
+          scheduled.set(id, plan);
+          decisions.set(id, {
+            outcome: "follow-up",
+            index: r.index,
+            followUpId: plan.id,
+            dueAt: plan.at,
+          });
           used.add(r.index);
         }
         continue;
@@ -446,18 +531,26 @@ export const review = Effect.fn("MailChecks.review")(function* (
       };
       if (!valid(item)) continue;
       updates.push(item);
+      decisions.set(id, {
+        outcome: "alert",
+        index: r.index,
+        topic: entry.topic,
+        version: entry.version,
+      });
       used.add(r.index);
     }
   }
-  const removed = new Set(batch.map((c) => c.id));
   return {
+    items: batch.map((c) => decision(c, decisions.get(c.id)!)),
+    replay,
     updates,
     mail: watch.mail.map((m) =>
       m === box
         ? {
             ...m,
             queue: m.queue.flatMap((c) => {
-              if (!removed.has(c.id)) return [c];
+              const result = decisions.get(c.id);
+              if (!result) return [c];
               const recheck = scheduled.get(c.id);
               if (recheck)
                 return [
@@ -470,8 +563,7 @@ export const review = Effect.fn("MailChecks.review")(function* (
                     recheck,
                   },
                 ];
-              if (failed.has(c.id) && now - c.queuedAt < 24 * 60 * minute)
-                return [{ ...c, retryAt: now + 15 * minute }];
+              if (result.outcome === "retry") return [{ ...c, retryAt: result.retryAt }];
               return [];
             }),
           }

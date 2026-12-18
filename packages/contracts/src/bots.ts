@@ -704,6 +704,45 @@ export const BotWatchConfig = Schema.Union([
 ]);
 export type BotWatchConfig = typeof BotWatchConfig.Type;
 const WatchRef = { botId: BotId, watchId: BotId };
+export const BotMailHistoryInput = Schema.Struct(WatchRef);
+const MailRef = {
+  messageId: GmailMessageId,
+  receivedAt: Schema.Int,
+};
+export const BotMailReview = Schema.Struct({
+  type: Schema.Literal("review"),
+  at: Schema.Int,
+  mailbox: Schema.Int,
+  manual: Schema.Boolean,
+  tokens: Schema.Int,
+  items: Schema.Array(
+    Schema.Struct({
+      ...MailRef,
+      outcome: Schema.Literals([
+        "alert",
+        "follow-up",
+        "skipped",
+        "invalid",
+        "limit",
+        "retry",
+        "expired",
+        "superseded",
+        "filtered",
+        "sensitive",
+        "failed",
+      ]),
+      dueAt: Schema.optionalKey(Schema.Int),
+    }),
+  ).check(Schema.isMaxLength(12)),
+});
+export type BotMailReview = typeof BotMailReview.Type;
+export const BotMailHistory = Schema.Struct({
+  waitingCount: Schema.Int,
+  waiting: Schema.Array(Schema.Struct({ ...MailRef, mailbox: Schema.Int })).check(
+    Schema.isMaxLength(12),
+  ),
+  reviews: Schema.Array(BotMailReview).check(Schema.isMaxLength(20)),
+});
 export const BotWatchCommand = Schema.Union([
   Schema.Struct({ type: Schema.Literal("start"), botId: BotId, config: BotWatchConfig }),
   Schema.Struct({
@@ -715,6 +754,7 @@ export const BotWatchCommand = Schema.Union([
   Schema.Struct({ type: Schema.Literal("stop"), ...WatchRef }),
   Schema.Struct({ type: Schema.Literal("pause"), ...WatchRef, paused: Schema.Boolean }),
   Schema.Struct({ type: Schema.Literal("review"), ...WatchRef }),
+  Schema.Struct({ type: Schema.Literal("recordInputs"), ...WatchRef, enabled: Schema.Boolean }),
   Schema.Struct({ ...DriveChange, ...WatchRef }),
   Schema.Struct({ type: Schema.Literal("cancelFollowUp"), ...WatchRef, id: Digest }),
   Schema.Struct({
@@ -757,6 +797,7 @@ export const BotWatchStatus = Schema.Struct({
       alerts: Schema.Array(BotInsight),
       followUps,
       waiting: Schema.Int,
+      recordInputs: Schema.optionalKey(Schema.Boolean),
       full: Schema.Boolean,
       automatic: Schema.Int,
       tokens: Schema.Int,

@@ -42,6 +42,7 @@ const Watch = Schema.Struct({
   config: BotWatchConfig,
   drive: Schema.optionalKey(BotDrive),
   paused: Schema.Boolean,
+  recordInputs: Schema.optionalKey(Schema.Boolean),
   since: Schema.Number,
   checked: Schema.Number,
   compared: Schema.optionalKey(
@@ -62,6 +63,10 @@ const Watch = Schema.Struct({
   ),
 });
 export type Watch = typeof Watch.Type;
+
+export function recordsMailInputs(watch: Watch) {
+  return watch.config.kind === "gmail" && watch.recordInputs !== false;
+}
 
 export function watchBoard(config: BotWatchConfig) {
   return config.kind === "project" ? projectBoardId(config.githubProject) : undefined;

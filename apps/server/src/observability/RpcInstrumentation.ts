@@ -184,6 +184,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.boardsOpen]: "bots",
   [WS_METHODS.botsList]: "bots",
   [WS_METHODS.botsGmailAccounts]: "bots",
+  [WS_METHODS.botsMailHistory]: "bots",
   [WS_METHODS.botsDriveAccounts]: "bots",
   [WS_METHODS.botsSlackChannels]: "bots",
   [WS_METHODS.botsSlackAppChange]: "bots",

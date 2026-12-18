@@ -25,6 +25,7 @@ import {
   CheckIcon,
   ExternalLinkIcon,
   FileTextIcon,
+  HistoryIcon,
   MailIcon,
   MessageSquareIcon,
   CircleDotIcon,
@@ -41,9 +42,10 @@ import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { FollowUps } from "./FollowUps";
+import { MailHistoryDialog } from "./MailHistoryDialog";
 import { DriveButton } from "./DriveButton";
 import { Badge } from "../ui/badge";
-import { Button } from "../ui/button";
+import { Button, InlineButton } from "../ui/button";
 import {
   Dialog,
   DialogHeader,
@@ -91,7 +93,7 @@ export function WatchInbox({
   );
   const change = useAtomCommand(serverEnvironment.changeBotWatch);
   const [grant, setGrant] = useProjectGrant(environmentId, bot.id, boardId);
-  const [dialog, setDialog] = useState<"setup" | "compare" | "stop" | null>(null);
+  const [dialog, setDialog] = useState<"setup" | "compare" | "stop" | "history" | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
   const busy = disabled || pending;
@@ -114,7 +116,7 @@ export function WatchInbox({
       if (first) setGrant({ watchId: input.config.approvalId, projects: [first, ...rest] });
     }
     if (input.type === "stop" && grant?.watchId === input.watchId) setGrant(null);
-    setDialog(null);
+    if (input.type !== "recordInputs") setDialog(null);
   };
   const watch = query.data?.find((w) => !mailOnly || w.details?.config.kind === "gmail");
   const details = watch?.details;
@@ -198,6 +200,7 @@ export function WatchInbox({
   const paused = watch.status === "paused";
   const checking = watch.status === "checking";
   const { config } = details;
+  const hasHistory = config.kind === "gmail" && details.recordInputs !== undefined;
   const ref = { watchId: watch.watchId, botId: watch.botId };
   const clock = new Intl.DateTimeFormat(locale, {
     hour: "numeric",
@@ -336,8 +339,24 @@ export function WatchInbox({
           {details.tokens > 0 && (
             <span>{gt`${{ count: number.format(details.tokens) }} tokens`}</span>
           )}
-          {details.waiting > 0 && (
-            <span>{gt`Waiting for review · ${{ count: details.waiting }}`}</span>
+          {details.waiting > 0 &&
+            (hasHistory ? (
+              <InlineButton aria-haspopup="dialog" onClick={() => show("history")}>
+                {gt`Waiting for review · ${{ count: details.waiting }}`}
+              </InlineButton>
+            ) : (
+              <span>{gt`Waiting for review · ${{ count: details.waiting }}`}</span>
+            ))}
+          {hasHistory && (
+            <InlineButton tone="muted" aria-haspopup="dialog" onClick={() => show("history")}>
+              <HistoryIcon className="mr-1 size-3.5" />
+              <T>Review history</T>
+            </InlineButton>
+          )}
+          {details.recordInputs && (
+            <span>
+              <T>Saving review inputs</T>
+            </span>
           )}
         </div>
         {!!details.driveUnavailable?.length && (
@@ -392,6 +411,18 @@ export function WatchInbox({
           <div className="divide-y divide-border/60">{done.map(row)}</div>
         </details>
       )}
+      {dialog === "history" && hasHistory && (
+        <MailHistoryDialog
+          {...ref}
+          environmentId={environmentId}
+          accounts={config.accounts}
+          recording={!!details.recordInputs}
+          busy={busy}
+          error={error}
+          onChange={(enabled) => void submit({ type: "recordInputs", ...ref, enabled })}
+          onClose={() => show(null)}
+        />
+      )}
       {dialog === "stop" && (
         <Dialog
           open
@@ -407,10 +438,17 @@ export function WatchInbox({
             </DialogHeader>
             <DialogPanel>
               <p className="text-sm">
-                <T>
-                  This clears these findings and the review queue. Your sources and T3 threads stay
-                  intact. You can start again with different sources.
-                </T>
+                {hasHistory ? (
+                  <T>
+                    This clears the queue, findings, review history and saved inputs. Your mail and
+                    T3 threads stay intact.
+                  </T>
+                ) : (
+                  <T>
+                    This clears these findings and the review queue. Your sources and T3 threads
+                    stay intact. You can start again with different sources.
+                  </T>
+                )}
               </p>
               {error && (
                 <p role="alert" className="text-xs text-destructive">

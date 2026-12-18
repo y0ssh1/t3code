@@ -11,6 +11,7 @@ import {
   type ProviderInstanceId,
   type BotWatchCommand,
   type BotWatchInput,
+  type BotMailHistoryInput,
   type BotWatchStatus,
   type BotWatchConfig,
   type BotOpenInput,
@@ -35,6 +36,7 @@ import * as FollowUps from "./FollowUps.ts";
 import * as GitHubProjects from "./GitHubProjects.ts";
 import * as ProjectChecks from "./ProjectChecks.ts";
 import * as MailChecks from "./MailChecks.ts";
+import * as MailHistory from "./MailHistory.ts";
 import * as LinkedDocs from "./LinkedDocs.ts";
 import * as WatchState from "./WatchState.ts";
 
@@ -56,6 +58,7 @@ export const make = Effect.fn("BotWatches.make")(function* () {
   const gate = yield* ProviderInstallationGate.ProviderInstallationGate;
   const store = yield* BotStore.BotRegistry;
   const disk = yield* WatchState.make();
+  const history = yield* MailHistory.make();
   const uuid = (yield* SecureRandom.SecureRandom).uuidV4().pipe(Effect.orDie);
   const workers = yield* FiberMap.make<string>();
   const slots = yield* Semaphore.make(2);
@@ -115,6 +118,7 @@ export const make = Effect.fn("BotWatches.make")(function* () {
             : {}),
           checkedAt: w.checked ? DateTime.formatIso(DateTime.makeUnsafe(w.checked)) : null,
           alerts: w.alerts,
+          ...(w.config.kind === "gmail" ? { recordInputs: WatchState.recordsMailInputs(w) } : {}),
           followUps: FollowUps.upcoming(WatchState.followUps(w)),
           waiting:
             w.pendingComparisons ??
@@ -353,6 +357,7 @@ export const make = Effect.fn("BotWatches.make")(function* () {
     return yield* withProvider(watch.config, (gmail, reviewer) =>
       Effect.gen(function* () {
         const blocked: string[] = [];
+        const records: { event: MailHistory.Event; replay?: MailHistory.Replay | undefined }[] = [];
         const unavailableDocs = driveErrors.get(watch.watchId) ?? new Set<string>();
         driveErrors.set(watch.watchId, unavailableDocs);
         const save = Effect.fn("BotWatches.checkpoint")(function* (
@@ -376,6 +381,9 @@ export const make = Effect.fn("BotWatches.make")(function* () {
             return yield* stale();
           const value = {
             ...next,
+            ...(latest.current.recordInputs !== undefined && {
+              recordInputs: latest.current.recordInputs,
+            }),
             alerts: WatchState.mergeInsights(
               retired?.size
                 ? latest.current.alerts.map((a) =>
@@ -403,6 +411,8 @@ export const make = Effect.fn("BotWatches.make")(function* () {
             value,
             !!changed || now - (savedAt.get(watch.watchId) ?? 0) > 600_000,
           );
+          for (const { event, replay } of records.splice(0))
+            yield* history.write(value, now, event, replay);
           const blockedAccounts = value.mail
             .filter((box) => blocked.includes(box.address) || box.queue.some((m) => m.retryAt))
             .map((m) => m.address);
@@ -438,12 +448,12 @@ export const make = Effect.fn("BotWatches.make")(function* () {
         }
         const preview: MailChecks.Previews = previews.get(watch.watchId) ?? new Map();
         previews.set(watch.watchId, preview);
-        const { mail, unavailable: missing } = yield* MailChecks.collect(
-          gmail,
-          watch,
-          now,
-          preview,
-        );
+        const {
+          mail,
+          unavailable: missing,
+          scans,
+        } = yield* MailChecks.collect(gmail, watch, now, preview);
+        for (const event of scans) records.push({ event });
         blocked.push(...missing);
         if (blocked.length) yield* gmail.invalidate;
         const pass = {
@@ -485,6 +495,18 @@ export const make = Effect.fn("BotWatches.make")(function* () {
             tokens += n;
           },
         );
+        const event = {
+          type: "review",
+          mailbox: mail.indexOf(box),
+          manual,
+          tokens,
+          items: result.items,
+        } as const;
+        if (result.error) {
+          yield* history.write(watch, now, event);
+          return yield* result.error;
+        }
+        records.push({ event, replay: result.replay });
         yield* save({ ...(reserved ? charged() : pass), mail: result.mail }, false, result.updates);
         MailChecks.discardOldPreviews(preview, result.mail);
         return 60;
@@ -601,6 +623,31 @@ export const make = Effect.fn("BotWatches.make")(function* () {
     }),
   );
 
+  const mailHistory = Effect.fn("BotWatches.mailHistory")(function* ({
+    botId,
+    watchId,
+  }: typeof BotMailHistoryInput.Type) {
+    const watch = watches.get(watchId);
+    if (watch?.botId !== botId || watch.config.kind !== "gmail") return yield* invalid();
+    const now = yield* nowMillis;
+    const reviews = yield* history.recent(watch, now);
+    const profile = yield* profileFor(botId);
+    if (watch.scope !== watchScope(profile, watch.config)) return yield* invalid();
+    const current = watches.get(watchId);
+    if (!current) return yield* stale();
+    const queue = current.mail.flatMap((box, mailbox) =>
+      box.queue
+        .filter((entry) => !entry.recheck || entry.recheck.at <= now)
+        .map((entry) => ({ mailbox, entry })),
+    );
+    const order = MailChecks.reviewOrder(now);
+    const waiting = queue
+      .sort((a, b) => order(a.entry, b.entry))
+      .slice(0, 12)
+      .map(({ mailbox, entry }) => ({ mailbox, messageId: entry.id, receivedAt: entry.at }));
+    return { waiting, waitingCount: queue.length, reviews };
+  });
+
   const change = Effect.fn("BotWatches.change")(function* (input: BotWatchCommand) {
     const { botId } = input;
     if (input.type === "drive" && input.drive) yield* verifyDrive(input.drive);
@@ -655,6 +702,22 @@ export const make = Effect.fn("BotWatches.make")(function* () {
         const watch = watches.get(watchId);
         if (watch?.botId !== botId) return yield* stale();
         const profile = yield* profileFor(botId, watch.config);
+        if (input.type === "recordInputs") {
+          if (
+            watch.config.kind !== "gmail" ||
+            (input.enabled && watch.scope !== watchScope(profile, watch.config))
+          )
+            return yield* invalid();
+          if (WatchState.recordsMailInputs(watch) === input.enabled) return;
+          const updated = { ...watch, recordInputs: input.enabled };
+          yield* persist(watchId, updated);
+          yield* history.write(updated, yield* nowMillis, {
+            type: "recordInputs",
+            enabled: input.enabled,
+          });
+          yield* publish(updated);
+          return;
+        }
         if (input.type === "drive") {
           if (
             profile.gmail ||
@@ -696,6 +759,7 @@ export const make = Effect.fn("BotWatches.make")(function* () {
           yield* persist(watchId, undefined);
           yield* FiberMap.remove(workers, watchId);
           yield* SubscriptionRef.update(state, (all) => all.filter((s) => s.watchId !== watchId));
+          if (watch.config.kind === "gmail") yield* history.clear(watchId);
           return;
         }
         if (input.type === "pause") {
@@ -714,6 +778,7 @@ export const make = Effect.fn("BotWatches.make")(function* () {
             since: now,
             mail,
           });
+          yield* history.write(watch, now, { type: input.paused ? "paused" : "resumed" });
           yield* configureWatch(profile, watchId);
           return;
         }
@@ -723,6 +788,10 @@ export const make = Effect.fn("BotWatches.make")(function* () {
           // A result already in flight must not recreate a cancelled follow-up.
           yield* FiberMap.remove(workers, watchId);
           yield* persist(watchId, WatchState.cancelFollowUp(watch, input.id));
+          yield* history.write(watch, yield* nowMillis, {
+            type: "cancelled",
+            followUpId: input.id,
+          });
           yield* configureWatch(profile, watchId);
           return;
         }
@@ -741,6 +810,11 @@ export const make = Effect.fn("BotWatches.make")(function* () {
           alerts: watch.alerts.map((a) => (a === alert ? { ...a, done: input.done } : a)),
         };
         yield* persist(watchId, updated);
+        yield* history.write(watch, yield* nowMillis, {
+          type: input.done ? "handled" : "reopened",
+          topic: alert.topic,
+          version: alert.version,
+        });
         yield* publish(updated);
       }),
     );
@@ -764,6 +838,7 @@ export const make = Effect.fn("BotWatches.make")(function* () {
   });
   return {
     start,
+    mailHistory,
     configure,
     change,
     subscribe,

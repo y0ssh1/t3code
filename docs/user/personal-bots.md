@@ -26,6 +26,16 @@ Creating a bot leaves its inbox idle. Choose **Watch Gmail**, check just the acc
 
 The server keeps pending message IDs and recent findings, including subjects and references. A pause clears waiting mail. Resuming starts from that point. **Stop watching** clears the watch and its findings while retaining your threads. Start again to choose a different set of sources. Archiving pauses this watch and restoring leaves it paused.
 
+### Check what the bot reviewed
+
+In **Bots**, choose your Gmail bot and open **Review history** or **Waiting for review**. You can open up to 12 waiting messages in Gmail and see the last 20 batches, including manual checks, retries and messages that produced no suggestion. Choose **Refresh** to see a review that finished while the history was open. A missing suggestion only means the model returned no finding for that message. It does not explain why.
+
+The server keeps 90 days of local history for each watch, including message IDs, times, decisions and actions such as marking a finding handled. **Save inputs for backtesting** is on by default, including for existing Gmail watches. For each successful AI review, the server saves the prompt and structured response in a separate file. These can include senders and recipients, subjects, email and document excerpts, the bot's purpose and notes, and previous findings. Anyone with file access on that server may be able to read them.
+
+Turn off **Save inputs for backtesting** to keep only the decision history for future reviews. This choice persists across restarts. Existing records expire on the same 90-day schedule, including while paused. **Stop watching** deletes the watch's history and saved inputs. Earlier reviews cannot be reconstructed from the token counter.
+
+For analysis, look in `<t3-home>/userdata/gmail-history/<watch-id>/` on the server. Each UTC day has separate files for detections and user actions (`events`), decisions (`reviews`) and optional saved inputs (`replay`). Each line is one JSON record. Within a replay record, use each decision's `index` to find the message in the decoded `prompt` and any matching suggestions in `alerts`. Check the original suggestions against the mail before using them to score a new policy.
+
 ## Read Gemini meeting notes linked from email
 
 Connect Google Drive in the same Codex account you use for Gmail. For each additional mailbox, open **Google Drive → Connect another account** in Codex and sign in with the matching Google address. You can reuse these connections across bots. Personal does not need a separate Google OAuth app.

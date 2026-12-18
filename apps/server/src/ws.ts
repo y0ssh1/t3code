@@ -3603,6 +3603,7 @@ const layerWsRpc = (
           [WS_METHODS.boardsOpen]: (input) => bots.boards.open(input),
           [WS_METHODS.botsList]: (input) => bots.list(input),
           [WS_METHODS.botsGmailAccounts]: (input) => bots.gmailAccounts(input),
+          [WS_METHODS.botsMailHistory]: (input) => bots.watches.mailHistory(input),
           [WS_METHODS.botsDriveAccounts]: (input) => bots.driveAccounts(input),
           [WS_METHODS.botsSlackChannels]: (input) => bots.slackChannels(input),
           [WS_METHODS.botsSlackAppStatus]: (input) => bots.slackApps.status(input),

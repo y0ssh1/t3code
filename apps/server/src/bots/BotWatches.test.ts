@@ -17,10 +17,15 @@ import {
   ProviderInstanceId,
 } from "@t3tools/contracts";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as ServerConfig from "../config.ts";
@@ -39,6 +44,14 @@ const layer = Layer.mergeAll(
     ServerConfig.layerTest(".", { prefix: "t3-watch-test-" }).pipe(
       Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
     ),
+  ),
+);
+const decodeReplay = Schema.decodeEffect(
+  Schema.fromJsonString(
+    Schema.Struct({
+      prompt: Schema.String,
+      alerts: Schema.Array(Schema.Unknown),
+    }),
   ),
 );
 const instanceId = ProviderInstanceId.make("codex");
@@ -134,6 +147,9 @@ const fixture = Effect.fn("test.watches")(function* (comparison = false, drive?:
     reply: [0],
     subject: "Order #42",
     recheckAt: "",
+    skip: false,
+    fail: false,
+    reviewWait: Effect.void,
     latestId: "123456ab",
     threadReads: 0,
   };
@@ -265,9 +281,12 @@ const fixture = Effect.fn("test.watches")(function* (comparison = false, drive?:
     reviewBot: {
       available: Effect.succeed(true),
       assess: ({ prompt, onUsage }) =>
-        Effect.sync(() => {
+        Effect.gen(function* () {
           prompts.push(prompt);
+          yield* inputs.reviewWait;
+          if (inputs.fail) return yield* new BotError({ reason: "analysis" });
           onUsage(32);
+          if (inputs.skip) return [];
           const finding = {
             index: 0,
             title: prompt.includes("Moved to Monday") ? "Monday release" : "Order due",
@@ -321,6 +340,151 @@ const fixture = Effect.fn("test.watches")(function* (comparison = false, drive?:
 });
 
 describe("Opt-in bot watches", () => {
+  it.effect("separates replay inputs from Gmail decisions and never exposes them to clients", () =>
+    Effect.gen(function* () {
+      const { watches, read, inputs, prompts } = yield* fixture();
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { stateDir } = yield* ServerConfig.ServerConfig;
+      inputs.urgent = false;
+      yield* watches.change(start);
+      const initial = yield* read("watching");
+      const ref = { watchId: initial.watchId, botId: bot.id };
+      const dir = path.join(stateDir, "gmail-history", ref.watchId);
+      const file = (kind: string) => path.join(dir, "2026-12-15." + kind + ".ndjson");
+      assert.isTrue(initial.details?.recordInputs);
+      yield* watches.change({ type: "recordInputs", enabled: false, ...ref });
+      assert.deepEqual(
+        (yield* watches.mailHistory(ref)).waiting.map((e) => e.mailbox),
+        [0, 1],
+      );
+      assert.equal(
+        (yield* watches.mailHistory({ ...ref, botId: "other" }).pipe(Effect.flip)).reason,
+        "scope",
+      );
+      const scan = yield* fs.readFileString(file("events"));
+      assert.include(scan, '"outcome":"sensitive"');
+      assert.notInclude(scan, "11111111");
+      assert.notInclude(scan, "Question for");
+      inputs.skip = true;
+      yield* watches.change({ type: "review", ...ref });
+      yield* read("watching");
+      assert.isFalse(yield* fs.exists(file("replay")));
+      const skipped = yield* watches.mailHistory(ref);
+      assert.equal(skipped.reviews[0]?.items[0]?.outcome, "skipped");
+      assert.equal(skipped.reviews[0]?.mailbox, 0);
+      assert.equal(skipped.reviews[0]?.tokens, 32);
+      assert.lengthOf(skipped.waiting, 1);
+      yield* watches.change({ type: "recordInputs", enabled: true, ...ref });
+      inputs.skip = false;
+      yield* watches.change({ type: "review", ...ref });
+      const reviewed = yield* read("watching");
+      const history = yield* watches.mailHistory(ref);
+      assert.equal(history.reviews[0]?.mailbox, 1);
+      assert.equal(history.reviews[0]?.items[0]?.outcome, "alert");
+      const replay = yield* fs.readFileString(file("replay"));
+      if ((yield* HostProcess.Platform) !== "win32") {
+        assert.equal((yield* fs.stat(dir)).mode & 0o777, 0o700);
+        assert.equal((yield* fs.stat(file("replay"))).mode & 0o777, 0o600);
+      }
+      const snapshot = yield* decodeReplay(replay);
+      assert.equal(snapshot.prompt, prompts[1]);
+      assert.notInclude(snapshot.prompt, first);
+      assert.isNotEmpty(snapshot.alerts);
+      assert.notInclude(yield* fs.readFileString(file("reviews")), "Question for");
+      assert.notInclude(
+        yield* fs.readFileString(path.join(stateDir, "bot-watches.json")),
+        "Question for",
+      );
+      assert.notInclude(JSON.stringify({ reviewed, history }), "Question for");
+      assert.notProperty(history.reviews[0]!, "modelSelection");
+      assert.notProperty(history.reviews[0]!.items[0]!, "threadId");
+      const { topic, version } = reviewed.details!.alerts[0]!;
+      for (const done of [true, false])
+        yield* watches.change({ type: "resolve", ...ref, topic, version, done });
+      const events = yield* fs.readFileString(file("events"));
+      assert.include(events, '"type":"handled"');
+      assert.include(events, '"type":"reopened"');
+      assert.include(events, version);
+      assert.include(yield* fs.readFileString(file("reviews")), version);
+      yield* watches.change({ type: "pause", paused: true, ...ref });
+      yield* watches.change({ type: "pause", paused: false, ...ref });
+      yield* read("watching");
+      const started = yield* Deferred.make<void>();
+      const finish = yield* Deferred.make<void>();
+      inputs.reviewWait = Deferred.succeed(started, undefined).pipe(
+        Effect.andThen(Deferred.await(finish)),
+      );
+      inputs.recheckAt = "not a date";
+      yield* watches.change({ type: "review", ...ref });
+      yield* Deferred.await(started);
+      yield* watches.change({ type: "recordInputs", enabled: false, ...ref });
+      yield* Deferred.succeed(finish, undefined);
+      assert.isFalse((yield* read("watching")).details?.recordInputs);
+      assert.equal((yield* watches.mailHistory(ref)).reviews[0]?.items[0]?.outcome, "invalid");
+      inputs.fail = true;
+      yield* watches.change({ type: "review", ...ref });
+      yield* read("analysis");
+      const failed = yield* watches.mailHistory(ref);
+      assert.equal(failed.reviews[0]?.items[0]?.outcome, "failed");
+      assert.lengthOf(failed.waiting, 1);
+      assert.equal(yield* fs.readFileString(file("replay")), replay);
+      yield* watches.change({ type: "stop", ...ref });
+      assert.isFalse(yield* fs.exists(dir));
+      assert.isTrue(yield* Effect.isFailure(watches.mailHistory(ref)));
+    }).pipe(Effect.provide(layer)),
+  );
+  it.effect("expires both kinds of history after 90 UTC dates, even on a paused watch", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { stateDir } = yield* ServerConfig.ServerConfig;
+      const { make, ref, read } = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const { watches, read, make, inputs } = yield* fixture();
+          inputs.urgent = false;
+          yield* watches.change(start);
+          const { watchId } = yield* read("watching");
+          const ref = { watchId, botId: bot.id };
+          yield* watches.change({ type: "review", ...ref });
+          yield* read("watching");
+          yield* watches.change({ type: "recordInputs", enabled: false, ...ref });
+          yield* watches.change({ type: "pause", paused: true, ...ref });
+          return { make, ref, read };
+        }),
+      );
+      const dir = path.join(stateDir, "gmail-history", ref.watchId);
+      yield* TestClock.adjust("89 days");
+      const old = path.join(dir, "2026-12-14.replay.ndjson");
+      yield* fs.writeFileString(old, "expired before restart");
+      const expired = yield* Deferred.make<void>();
+      let remaining = 3;
+      const watches = yield* make.pipe(
+        Effect.provideService(FileSystem.FileSystem, {
+          ...fs,
+          remove: (file, options) =>
+            fs
+              .remove(file, options)
+              .pipe(
+                Effect.tap(() =>
+                  path.dirname(file) === dir && file !== old && --remaining === 0
+                    ? Deferred.succeed(expired, undefined)
+                    : Effect.void,
+                ),
+              ),
+        }),
+      );
+      yield* watches.start;
+      assert.isFalse((yield* read("paused", watches)).details?.recordInputs);
+      assert.isFalse(yield* fs.exists(old));
+      assert.lengthOf((yield* watches.mailHistory(ref)).reviews, 1);
+      assert.lengthOf(yield* fs.readDirectory(dir), 3);
+      yield* TestClock.adjust("1 day");
+      yield* Deferred.await(expired);
+      assert.isEmpty((yield* watches.mailHistory(ref)).reviews);
+      assert.isEmpty(yield* fs.readDirectory(dir));
+    }).pipe(Effect.provide(layer)),
+  );
   it.effect("shares a board across bots without changing an inbox or another project's watch", () =>
     Effect.gen(function* () {
       const { watches, bots, read, reload, prompts } = yield* fixture(true);
@@ -497,6 +661,12 @@ describe("Opt-in bot watches", () => {
         assert.equal(inputs.threadReads, 0);
         yield* TestClock.adjust("1 minute");
         const ready = yield* read("watching", restarted, (w) => w.pending === 1);
+        const history = yield* restarted.mailHistory({ botId: bot.id, watchId: ready.watchId });
+        assert.deepEqual(
+          history.reviews.map((review) => review.items[0]?.outcome),
+          ["alert", "follow-up"],
+        );
+        assert.equal(history.reviews[1]?.items[0]?.dueAt, now + 15 * 60_000);
         assert.equal(ready.pending, 1);
         assert.deepEqual(ready.details?.followUps, []);
         assert.equal(ready.details?.automatic, 2);
@@ -815,6 +985,9 @@ describe("Opt-in bot watches", () => {
         assert.lengthOf(prompts, 0);
         yield* TestClock.adjust("10 minutes");
         assert.deepEqual((yield* read("gmail")).details?.unavailable, [first]);
+        const { reviews } = yield* watches.mailHistory({ botId: bot.id, watchId: state.watchId });
+        assert.equal(reviews[0]?.items[0]?.outcome, "retry");
+        assert.equal(reviews[0]?.tokens, 0);
         assert.lengthOf(prompts, 0);
         yield* watches.change({ type: "review", botId: bot.id, watchId: state.watchId });
         assert.equal((yield* read("gmail")).pending, 1);
