@@ -91,7 +91,7 @@ export function FollowUps({
     );
   };
   return (
-    <section className="border-t border-border/70 pt-4">
+    <section className="border-border/70 nth-[n+3]:border-t nth-[n+3]:pt-4">
       <h3 className="flex items-center gap-2 text-sm font-medium">
         <T>Planned follow-ups</T>
         <Badge variant="secondary">{items.length}</Badge>

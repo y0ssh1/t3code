@@ -381,23 +381,15 @@ export function WatchInbox({
           </p>
         )}
       </div>
-      <div>
-        <h3 className="flex items-center gap-2 text-sm font-medium">
-          <T>Needs attention</T>
-          <Badge variant="secondary">{active.length}</Badge>
-        </h3>
-        {active.length ? (
+      {active.length > 0 && (
+        <div>
+          <h3 className="flex items-center gap-2 text-sm font-medium">
+            <T>Needs attention</T>
+            <Badge variant="secondary">{active.length}</Badge>
+          </h3>
           <div className="divide-y divide-border/60">{active.map(row)}</div>
-        ) : (
-          <p className="py-4 text-sm text-muted-foreground">
-            {config.kind === "project"
-              ? gt`Suggested changes and discrepancies will appear here with their sources.`
-              : paused
-                ? gt`When you resume, only new messages will be checked.`
-                : gt`New requests that need a response will appear here. Open a thread to work on one.`}
-          </p>
-        )}
-      </div>
+        </div>
+      )}
       <FollowUps
         items={details.followUps}
         disabled={busy}

@@ -251,24 +251,15 @@ export function SlackInbox({
                 : gt`Review failed. Check the model and try again.`)}
         </p>
       )}
-      <div>
-        <h3 className="flex items-center gap-2 text-sm font-medium">
-          <T>Needs attention</T>
-          <Badge variant="secondary">{active.length}</Badge>
-        </h3>
-        {active.length ? (
+      {active.length > 0 && (
+        <div>
+          <h3 className="flex items-center gap-2 text-sm font-medium">
+            <T>Needs attention</T>
+            <Badge variant="secondary">{active.length}</Badge>
+          </h3>
           <div className="divide-y divide-border/60">{active.map(row)}</div>
-        ) : (
-          !failed &&
-          !query.error && (
-            <p className="py-5 text-sm leading-relaxed text-muted-foreground">
-              {paused
-                ? gt`When you resume, only new messages will be checked.`
-                : gt`New requests that need a response will appear here. Open a thread to work on one.`}
-            </p>
-          )
-        )}
-      </div>
+        </div>
+      )}
       <FollowUps
         items={review?.followUps}
         disabled={disabled}
