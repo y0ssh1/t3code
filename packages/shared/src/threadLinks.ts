@@ -605,15 +605,22 @@ function readParsedThreadDestination(destination: string, decoded: string) {
   return match?.groups?.customHref ? readDestination(source, match).href : match?.groups?.angleHref;
 }
 
-/** Rewrites each link outside code `replace` answers for. `label` is a Markdown link's own text. */
+/** Rewrites each link outside code. The offsets include the label and the original delimiters. */
 export function replaceThreadLinks(
   markdown: string,
-  replace: (link: ThreadLink, label: string | undefined) => string | undefined,
+  replace: (
+    link: ThreadLink,
+    label: string | undefined,
+    start: number,
+    end: number,
+  ) => string | undefined,
 ): string {
   if (!hasThreadLinks(markdown)) return markdown;
   // A leading BOM is not content: Markdown blocks such as fences start after it.
   if (markdown.startsWith("\uFEFF"))
-    return `\uFEFF${replaceThreadLinks(markdown.slice(1), replace)}`;
+    return `\uFEFF${replaceThreadLinks(markdown.slice(1), (link, label, start, end) =>
+      replace(link, label, start + 1, end + 1),
+    )}`;
   // Hermes' matchAll yields matches without `groups`; exec keeps them.
   const { text, source, links, skippedRanges } = parsedLinkSource(markdown);
   const basePattern = skippedRanges ? THREAD_LINK : THREAD_LINK_OUTSIDE_CODE;
@@ -657,7 +664,8 @@ export function replaceThreadLinks(
     const label =
       parsed?.label ??
       (flatLabel && markdown.slice(match.index + 1, match.index + 1 + flatLabel.length));
-    const rewritten = link === null ? undefined : replace(link, label);
+    const rewritten =
+      link === null ? undefined : replace(link, label, match.index, pattern.lastIndex);
     if (rewritten === undefined) continue;
     result += markdown.slice(cursor, match.index) + rewritten;
     cursor = pattern.lastIndex;

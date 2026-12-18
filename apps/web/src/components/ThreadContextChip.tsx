@@ -1,7 +1,7 @@
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { ThreadContextRecord, ProjectId } from "@t3tools/contracts";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { MessagesSquareIcon } from "lucide-react";
+import { Link2Icon, MessagesSquareIcon } from "lucide-react";
 import { useGT } from "gt-react";
 
 import { useOwnerWindow } from "~/lib/ownerWindow";
@@ -22,6 +22,7 @@ export function ThreadContextChip(props: {
   projectId?: ProjectId | null;
   copyMarkdown?: string;
   unreadable?: boolean;
+  linkOnly?: boolean;
 }) {
   const gt = useGT();
   const { environmentId, threadId } = props.record;
@@ -76,6 +77,7 @@ export function ThreadContextChip(props: {
               <MessagesSquareIcon />
             )}
             <ContextChipLabel dir={textDirection(title)}>{title}</ContextChipLabel>
+            {props.linkOnly && <Link2Icon aria-hidden="true" />}
           </ContextChip>
         }
       />
@@ -85,6 +87,7 @@ export function ThreadContextChip(props: {
           project={project}
           shell={shell}
           unreadable={props.unreadable === true}
+          linkOnly={props.linkOnly === true}
         />
       </ThreadHoverCardPopup>
     </Tooltip>

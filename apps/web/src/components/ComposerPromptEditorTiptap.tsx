@@ -1,5 +1,6 @@
 import { useNativeFileDrag } from "../useNativeFileDrag";
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
+import type { ThreadLink } from "@t3tools/shared/threadLinks";
 import { useAtomValue } from "@effect/atom-react";
 import { documentChipKindForFileName } from "~/pierre-icons";
 import { isProviderSkillUserInvocable } from "@t3tools/client-runtime/providerSkills";
@@ -145,6 +146,7 @@ import { SkillChipPopover, skillPopoverDescription } from "./chat/SkillInlineTex
 import { AssistantCitationChip } from "./chat/AssistantCitationChip";
 import type { AssistantCitationSpeechTarget } from "./chat/AssistantCitationCommentEditor";
 import { HiddenThreadContext } from "./chat/backgroundThread";
+import { MarkdownThreadLink } from "./chat/MarkdownThreadLink";
 import {
   restoreComposerDraftEditorState,
   saveComposerDraftEditorState,
@@ -740,6 +742,44 @@ function ComposerCitationNodeView({ node, editor, getPos }: NodeViewProps) {
   );
 }
 
+function ComposerThreadLinkNodeView({ node }: NodeViewProps) {
+  const { link, label, source } = node.attrs as {
+    link: ThreadLink;
+    label: string | null;
+    source: string;
+  };
+  return (
+    <NodeViewWrapper as="span" className={CHIP_NODE_SELECTION_CLASS_NAME}>
+      {link.environmentId === null ? (
+        source
+      ) : (
+        <MarkdownThreadLink
+          environmentId={link.environmentId}
+          link={link}
+          label={label}
+          linkOnlySource={source}
+        />
+      )}
+    </NodeViewWrapper>
+  );
+}
+
+const ComposerThreadLinkExtension = Node.create({
+  name: "composer-thread-link",
+  group: "inline",
+  inline: true,
+  atom: true,
+  addAttributes() {
+    return { link: { default: null }, label: { default: null }, source: { default: "" } };
+  },
+  renderHTML({ node }) {
+    return ["span", {}, String(node.attrs.source)];
+  },
+  addNodeView() {
+    return ReactNodeViewRenderer(ComposerThreadLinkNodeView);
+  },
+});
+
 const ComposerContextReferenceExtension = Node.create({
   name: "composer-context-reference",
   group: "inline",
@@ -1231,6 +1271,7 @@ function createComposerExtensions(richText: boolean) {
     ComposerSkillExtension,
     ComposerModelExtension,
     ComposerCitationExtension,
+    ComposerThreadLinkExtension,
     ComposerContextReferenceExtension,
     ComposerChipSelectionExtension,
     ComposerImeSelectAll,
@@ -1593,7 +1634,13 @@ function ComposerPromptEditorTiptapInner(
       const nested = ["listItem", "taskItem", "blockquote"].some((name) =>
         hasAncestor($paste, name),
       );
-      const options = { styling: richText, literalText, literalLength, isKnownModel };
+      const options = {
+        styling: richText,
+        literalText,
+        literalLength,
+        isKnownModel,
+        literalThreadLinks: paste.context === null,
+      };
       const pastedList =
         !onNewLine &&
         $paste.parentOffset === 0 &&
@@ -1605,66 +1652,61 @@ function ComposerPromptEditorTiptapInner(
               $paste.node(-1),
             )
           : undefined;
-      insertMarkdownParagraphs(
-        text,
-        skillLabelFor,
-        { styling: richText, blocks: !nested, literalText, literalLength, isKnownModel },
-        (content) => {
-          editorInstance
-            .chain()
-            .command(({ tr }) => {
-              markAsClipboardEdit(tr, "paste");
-              if (onNewLine) {
-                tr.insert(newLineAt, tr.doc.type.schema.nodes.paragraph!.create());
-                tr.setSelection(TextSelection.create(tr.doc, newLineAt + 1));
+      insertMarkdownParagraphs(text, skillLabelFor, { ...options, blocks: !nested }, (content) => {
+        editorInstance
+          .chain()
+          .command(({ tr }) => {
+            markAsClipboardEdit(tr, "paste");
+            if (onNewLine) {
+              tr.insert(newLineAt, tr.doc.type.schema.nodes.paragraph!.create());
+              tr.setSelection(TextSelection.create(tr.doc, newLineAt + 1));
+            }
+            return true;
+          })
+          // Pasted chips and lines would split shown Markdown, so parse it first.
+          .command(collapseShownMarkdownSource)
+          .command(({ tr, commands }) => {
+            if (pastedList) {
+              // Open edges join the first item to the caret's item and the last to the rest of it.
+              const $at = tr.selection.$from;
+              const listPos = $at.before(-2);
+              const list = tr.doc.type.schema.nodeFromJSON(pastedList);
+              tr.replaceSelection(Slice.maxOpen(Fragment.from(list)));
+              if (list.type.name === "orderedList") {
+                // Number pasted items too: a wider marker (`10.`) moves their nested items.
+                const marker = String($at.node(-1).attrs.marker);
+                renumberFollowingItems(tr, listPos, $at.index(-2), marker);
               }
               return true;
-            })
-            // Pasted chips and lines would split shown Markdown, so parse it first.
-            .command(collapseShownMarkdownSource)
-            .command(({ tr, commands }) => {
-              if (pastedList) {
-                // Open edges join the first item to the caret's item and the last to the rest of it.
-                const $at = tr.selection.$from;
-                const listPos = $at.before(-2);
-                const list = tr.doc.type.schema.nodeFromJSON(pastedList);
-                tr.replaceSelection(Slice.maxOpen(Fragment.from(list)));
-                if (list.type.name === "orderedList") {
-                  // Number pasted items too: a wider marker (`10.`) moves their nested items.
-                  const marker = String($at.node(-1).attrs.marker);
-                  renumberFollowingItems(tr, listPos, $at.index(-2), marker);
-                }
-                return true;
-              }
-              const nodes = Array.isArray(content)
-                ? content.map((json) => tr.doc.type.schema.nodeFromJSON(json))
-                : [];
-              if (nodes.length < 2 || !nodes.every((node) => node.isBlock)) {
-                return commands.insertContent(content);
-              }
-              // Open paragraph edges join the caret's line and the text after it, as typed lines do.
-              const open = (node: ProseMirrorNode) => (node.type.name === "paragraph" ? 1 : 0);
-              tr.replaceSelection(
-                new Slice(Fragment.from(nodes), open(nodes[0]!), open(nodes.at(-1)!)),
-              );
+            }
+            const nodes = Array.isArray(content)
+              ? content.map((json) => tr.doc.type.schema.nodeFromJSON(json))
+              : [];
+            if (nodes.length < 2 || !nodes.every((node) => node.isBlock)) {
+              return commands.insertContent(content);
+            }
+            // Open paragraph edges join the caret's line and the text after it, as typed lines do.
+            const open = (node: ProseMirrorNode) => (node.type.name === "paragraph" ? 1 : 0);
+            tr.replaceSelection(
+              new Slice(Fragment.from(nodes), open(nodes[0]!), open(nodes.at(-1)!)),
+            );
+            return true;
+          })
+          .command(({ tr }) => {
+            // Move after a pasted rule so the next keystroke cannot replace it; add a trailing line
+            // if needed.
+            const { selection } = tr;
+            if (!(selection instanceof NodeSelection) || !selection.node.isBlock) {
               return true;
-            })
-            .command(({ tr }) => {
-              // Move after a pasted rule so the next keystroke cannot replace it; add a trailing line
-              // if needed.
-              const { selection } = tr;
-              if (!(selection instanceof NodeSelection) || !selection.node.isBlock) {
-                return true;
-              }
-              if (!tr.doc.resolve(selection.to).nodeAfter?.isTextblock) {
-                tr.insert(selection.to, tr.doc.type.schema.nodes.paragraph!.create());
-              }
-              tr.setSelection(TextSelection.create(tr.doc, selection.to + 1));
-              return true;
-            })
-            .run();
-        },
-      );
+            }
+            if (!tr.doc.resolve(selection.to).nodeAfter?.isTextblock) {
+              tr.insert(selection.to, tr.doc.type.schema.nodes.paragraph!.create());
+            }
+            tr.setSelection(TextSelection.create(tr.doc, selection.to + 1));
+            return true;
+          })
+          .run();
+      });
       scrollTiptapCaretIntoView(editorInstance);
     }
     return true;
@@ -2671,6 +2713,7 @@ function insertMarkdownParagraphs(
     blocks?: boolean;
     literalText?: boolean;
     literalLength?: number;
+    literalThreadLinks?: boolean;
     isKnownModel?: IsKnownModel;
   },
   insertContent: (content: JSONContent[] | JSONContent) => void,

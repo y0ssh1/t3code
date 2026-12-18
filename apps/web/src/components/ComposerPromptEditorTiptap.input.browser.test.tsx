@@ -465,6 +465,28 @@ it.each([["a **bold** and *soft* word", "a bold and soft word"]])(
   },
 );
 
+it("preserves the original link when the agent cannot import another environment's thread", async () => {
+  const refused = vi.fn(() => new Map<string, string>());
+  await using screen = await render(
+    <Composer value="" richTextEnabled skills={[]} importContextFragment={refused} />,
+  );
+  const editor = editorIn(screen.container);
+  const url = "https://app.t3.codes/threads/remote/mcp%3Athread-1";
+  const text = `See [Plan [v2]](${url}) and \`${url}\``;
+  await act(async () => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", text);
+    editor.view.dom.dispatchEvent(new ClipboardEvent("paste", { clipboardData, cancelable: true }));
+  });
+  expect(refused).toHaveBeenCalledOnce();
+  const nodes: string[] = [];
+  editor.state.doc.descendants((node) => {
+    if (node.isAtom && !node.isText) nodes.push(node.type.name);
+  });
+  expect(nodes).toEqual(["composer-thread-link"]);
+  expect(serializeEditorDoc(editor.state.doc).value).toBe(text);
+});
+
 it("keeps a pasted web link beside an imported thread chip", async () => {
   await using screen = await render(
     <Composer

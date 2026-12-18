@@ -5,6 +5,7 @@ import { AuthSourceControlWriteScope, resolveEnvironmentMachineKind } from "@t3t
 import type { EnvironmentOption } from "../components/BranchToolbar.logic";
 import { useEnvironments } from "../state/environments";
 import { useEnvironmentsWithScope } from "../state/session";
+import { isRegularProfileFor } from "../lib/personalRunTarget";
 
 export type AddProjectTarget = Pick<EnvironmentOption, "environmentId" | "label" | "machine">;
 
@@ -24,10 +25,15 @@ export function useAddProjectTargets(
     project.environmentId,
     ...(projectEnvironments ?? []).map((env) => env.environmentId),
   ]);
+  // A second profile on the same Mac is not another machine to clone onto.
+  const present = environments.filter((environment) => hasProject.has(environment.environmentId));
   return environments
     .filter(
       (environment) =>
         !hasProject.has(environment.environmentId) &&
+        !present.some((other) =>
+          isRegularProfileFor(environment.serverConfig, other.serverConfig),
+        ) &&
         canClone.has(environment.environmentId) &&
         canCreateProjectInEnvironment(environment.connection.phase) &&
         environment.serverConfig !== null,

@@ -8,7 +8,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import type { EnvironmentId } from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope, type EnvironmentId } from "@t3tools/contracts";
 import type { AtomRegistry } from "effect/reactivity";
 import { getMessages, msg } from "gt-react";
 import { useContext } from "react";
@@ -20,6 +20,8 @@ import {
   usePrimaryEnvironmentId,
 } from "~/state/environments";
 import { projectEnvironment } from "~/state/projects";
+import { readEnvironmentScope } from "~/state/session";
+import { isRegularProfileFor } from "~/lib/personalRunTarget";
 import { type NewThreadHandler, useNewThreadHandler } from "./useHandleNewThread";
 
 async function reportScratchFailure(error: unknown, title?: string) {
@@ -51,15 +53,25 @@ export function createScratchProjectActions(input: {
     return availableScratchWorkspaceRoot(environment?.connection.phase, environment?.serverConfig);
   };
 
-  // The primary (local) environment wins; `fallback` only applies when it offers no scratch root.
+  // Prefer the primary machine, using its regular profile when both can run a scratch thread.
   const scratchEnvironmentId = (fallback: EnvironmentId | null): EnvironmentId | null => {
     const primary = input.primaryEnvironmentId();
-    if (primary !== null && scratchWorkspaceRootFor(primary) !== null) return primary;
-    if (fallback !== null && scratchWorkspaceRootFor(fallback) !== null) return fallback;
     const offering = [...input.environments()].filter(
-      (entry) => scratchWorkspaceRootFor(entry.environmentId) !== null,
+      (entry) => availableScratchWorkspaceRoot(entry.connection.phase, entry.serverConfig) !== null,
     );
-    return offering.length === 1 ? (offering[0]?.environmentId ?? null) : null;
+    const selected =
+      offering.find((entry) => entry.environmentId === primary) ??
+      offering.find((entry) => entry.environmentId === fallback);
+    const regular = offering.find(
+      (entry) =>
+        isRegularProfileFor(selected?.serverConfig, entry.serverConfig) &&
+        readEnvironmentScope(entry.environmentId, AuthOrchestrationOperateScope),
+    );
+    return (
+      regular?.environmentId ??
+      selected?.environmentId ??
+      (offering.length === 1 ? (offering[0]?.environmentId ?? null) : null)
+    );
   };
 
   const openScratchProject = async (

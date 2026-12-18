@@ -31,6 +31,8 @@ export function MarkdownThreadLink(props: {
   readonly threadRef?: ScopedThreadRef | undefined;
   readonly link: ThreadLink;
   readonly label: string | null;
+  /** Pasted as a URL without attaching a thread. A missing destination stays readable. */
+  readonly linkOnlySource?: string;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -126,6 +128,7 @@ export function MarkdownThreadLink(props: {
     );
   }
   if (missing && resolved === null) {
+    if (props.linkOnlySource) return <span>{props.linkOnlySource}</span>;
     const unknown = unknownThreadLinkLabel(props.link, props.environmentId, messages);
     return <UnresolvedChip label={props.label ?? unknown} tooltip={unknown} />;
   }
@@ -135,6 +138,7 @@ export function MarkdownThreadLink(props: {
     <ThreadContextChip
       record={{ ...ref, title }}
       projectId={resolved?.metadata.projectId ?? null}
+      linkOnly={props.linkOnlySource !== undefined}
       copyMarkdown={formatHostedThreadLink(ref, title, configuredHostedAppUrl())}
     />
   );

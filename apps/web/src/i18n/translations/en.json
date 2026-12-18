@@ -7852,6 +7852,7 @@
       "v": "v"
     }
   ],
+  "cd9c899168d19297": "Only the link will be sent. The conversation is not attached.",
   "4f55be1fe16f685e": "On another machine, so this machine's agent can't read it. Remove it or switch back to send.",
   "5bbac0e5afeec779": "Current thread",
   "1f5e04895bb5ed00": ["Thread, ", ["title"]],

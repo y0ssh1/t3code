@@ -66,6 +66,7 @@ const testState = vi.hoisted(() => {
   };
 
   return {
+    profiles: null as { hostname: string; workspaceRoot: string; canRun: boolean } | null,
     completeProjectFileRead: (value: ProjectFile) => completeProjectFileRead(value),
     discoverBranch(branch: string) {
       draftSession = { ...draftSession, branch };
@@ -112,6 +113,7 @@ const testState = vi.hoisted(() => {
         startFromOrigin: false,
       },
     ) {
+      this.profiles = null;
       storedDraft = nextStoredDraft;
       openDraftRoute = null;
       openDraftGroup = undefined;
@@ -151,13 +153,26 @@ const testServerConfigs = () =>
     [
       "environment-primary",
       {
+        hostname: testState.profiles?.hostname,
+        keybindingsConfigPath: "/Users/test/.t3/userdata/keybindings.json",
         settings: {
           ...testState.targetSettings,
           newWorktreesStartFromOrigin: !testState.targetSettings.newWorktreesStartFromOrigin,
         },
       },
     ],
-    ["environment-ssh", { settings: testState.targetSettings }],
+    [
+      "environment-ssh",
+      {
+        ...(testState.profiles && {
+          hostname: "pro",
+          homeDirectory: "/Users/test",
+          keybindingsConfigPath: "/Users/test/.t3-personal/userdata/keybindings.json",
+          environment: { capabilities: { personalBots: true } },
+        }),
+        settings: testState.targetSettings,
+      },
+    ],
   ]);
 
 vi.mock("../rpc/atomRegistry", () => ({
@@ -253,7 +268,18 @@ vi.mock("../state/entities", () => {
     defaultModelSelection: null,
   };
   return {
-    readProjects: () => [project],
+    readProjects: () =>
+      testState.profiles
+        ? [
+            project,
+            {
+              ...project,
+              id: "project-local",
+              environmentId: "environment-primary",
+              workspaceRoot: testState.profiles.workspaceRoot,
+            },
+          ]
+        : [project],
     readThreadShell: () => null,
     readThreadShells: () => [],
     useProjects: () => [],
@@ -261,6 +287,7 @@ vi.mock("../state/entities", () => {
   };
 });
 vi.mock("../state/projects", () => ({ defaultProjectFallbackReadyAtom: () => true }));
+vi.mock("../state/session", () => ({ readEnvironmentScope: () => testState.profiles?.canRun }));
 vi.mock("../state/olderSettledShelf", () => ({ readUnloadedThreadCount: () => 0 }));
 vi.mock("../state/presentation", () => ({
   environmentSummaries: { connectedEnvironmentIdsAtom: "connected-environment-ids" },
@@ -325,6 +352,33 @@ describe.each([
 });
 
 describe("useNewThreadHandler", () => {
+  it.each([
+    { name: "the same checkout on an older desktop server", regular: true },
+    { name: "a different machine", hostname: "air" },
+    { name: "a different checkout", workspaceRoot: "/another/project" },
+    { name: "a disconnected desktop", offline: true },
+    { name: "a read-only desktop", canRun: false },
+    { name: "a thread group", group: { id: "group", name: "Messages" } },
+  ])("chooses the correct profile for $name", async (entry) => {
+    testState.reset(null);
+    testState.profiles = {
+      hostname: entry.hostname ?? "pro",
+      workspaceRoot: entry.workspaceRoot ?? "/remote/project",
+      canRun: entry.canRun ?? true,
+    };
+    if (entry.offline) testState.disconnect("environment-primary");
+    const personal = { environmentId: "environment-ssh", projectId: "project-remote" };
+    await useNewThreadHandler()(
+      personal as never,
+      entry.group ? { group: entry.group } : undefined,
+    );
+    expect(testState.draftStore.setLogicalProjectDraftThreadId.mock.lastCall?.[1]).toEqual(
+      entry.regular
+        ? { environmentId: "environment-primary", projectId: "project-local" }
+        : personal,
+    );
+  });
+
   it("seeds the prompt into the empty draft that is already open", async () => {
     testState.reset(null);
     testState.openEmptyDraft("draft-open");

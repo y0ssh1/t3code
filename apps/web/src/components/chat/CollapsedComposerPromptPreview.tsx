@@ -83,6 +83,15 @@ function renderSegments(
       // The editor's model chip is a popover trigger, which cannot nest in the row's button.
       case "model":
         return segment.source;
+      case "thread-link":
+        return (
+          <ContextChipShell
+            key={key}
+            kind="thread"
+            icon={<MessagesSquareIcon />}
+            label={segment.label ?? m(msg("Thread"))}
+          />
+        );
       case "citation":
         return (
           <ContextChip key={key} kind="citation">

@@ -15,7 +15,9 @@ import {
   replaceComposerContextReferences,
   threadLinkContextReferences,
 } from "@t3tools/shared/composerContextReferences";
+import { hostedThreadLink } from "@t3tools/shared/threadLinks";
 
+import { configuredHostedAppUrl } from "~/hostedPairing";
 import { restorePastedMarkdownLinks } from "~/markdown-clipboard";
 import { readThreadShell } from "~/state/entities";
 
@@ -79,13 +81,21 @@ export function importPastedComposerText(
 ): string {
   const rewrittenIds =
     fragment && fragment.records.length > 0 ? importContextFragment?.(fragment) : null;
-  if (!rewrittenIds || rewrittenIds.size === 0) return pastedText;
+  if (!fragment || !rewrittenIds) return pastedText;
   const nextId = (contextId: string) => {
     const id = rewrittenIds.get(contextId);
     return id ? ComposerContextId.make(id) : undefined;
   };
   const text = replaceComposerContextReferences(pastedText, (occurrence) => {
     const contextId = nextId(occurrence.contextId);
+    // Copying a selection in the editor carries a private context id instead of a URL.
+    // If it can't travel to the destination, keep a usable link without attaching the thread.
+    if (!contextId && occurrence.kind === "thread") {
+      const record = fragment.records.find((entry) => entry.contextId === occurrence.contextId);
+      if (record?.kind === "thread" && "threadId" in record) {
+        return hostedThreadLink(record, configuredHostedAppUrl());
+      }
+    }
     return contextId
       ? formatComposerContextReference({
           ...occurrence,
@@ -95,7 +105,8 @@ export function importPastedComposerText(
       : occurrence.source;
   });
   // A thread the import refused, on a machine this agent cannot read, stays the link it was.
-  return threadLinkContextReferences(text, fragment?.records ?? [], threadTitle, (record) =>
+  if (rewrittenIds.size === 0) return text;
+  return threadLinkContextReferences(text, fragment.records, threadTitle, (record) =>
     nextId(record.contextId),
   ).text;
 }

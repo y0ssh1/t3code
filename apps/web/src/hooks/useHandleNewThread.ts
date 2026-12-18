@@ -4,6 +4,7 @@ import {
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
 import {
+  AuthOrchestrationOperateScope,
   DEFAULT_SERVER_SETTINGS,
   type ScopedProjectRef,
   type T3ProjectFile,
@@ -49,6 +50,8 @@ import { peekT3ProjectFile, readT3ProjectFile } from "../lib/t3ProjectFileDefaul
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentSummaries } from "../state/presentation";
 import { environmentServerConfigsAtom } from "../state/server";
+import { readEnvironmentScope } from "../state/session";
+import { regularRunProject } from "../lib/personalRunTarget";
 import { resolveThreadRouteTarget } from "../threadRoutes";
 import { legacyProjectCwdPreferenceKey, useUiStateStore } from "../uiStateStore";
 import { getClientSettings, useClientSettings } from "./useSettings";
@@ -105,7 +108,7 @@ export function createNewThreadHandler(router: AnyRouter) {
   };
 
   return (
-    projectRef: ScopedProjectRef,
+    requestedRef: ScopedProjectRef,
     options?: {
       branch?: string | null;
       worktreePath?: string | null;
@@ -125,6 +128,28 @@ export function createNewThreadHandler(router: AnyRouter) {
     const projectGroupingSettings = selectProjectGroupingSettings(getClientSettings());
     // Read at call time; status pushes replace the config map and would recreate every sidebar handler.
     const environmentServerConfigs = appAtomRegistry.get(environmentServerConfigsAtom);
+    const requested = projects.find(
+      (candidate) =>
+        candidate.id === requestedRef.projectId &&
+        candidate.environmentId === requestedRef.environmentId,
+    );
+    // A group, an existing worktree or a prepared prompt can belong to a specific server.
+    const regular =
+      requested && !options?.group && !options?.worktreePath && options?.prompt === undefined
+        ? regularRunProject(
+            requested,
+            projects,
+            projectGroupingSettings,
+            environmentServerConfigs.get(requested.environmentId),
+            (id) =>
+              appAtomRegistry.get(environmentSummaries.connectedEnvironmentIdsAtom).includes(id) &&
+              readEnvironmentScope(id, AuthOrchestrationOperateScope)
+                ? environmentServerConfigs.get(id)
+                : null,
+          )
+        : undefined;
+    const project = regular ?? requested;
+    const projectRef = regular ? scopeProjectRef(regular.environmentId, regular.id) : requestedRef;
     const targetServerSettings =
       environmentServerConfigs.get(projectRef.environmentId)?.settings ?? DEFAULT_SERVER_SETTINGS;
     const {
@@ -171,11 +196,6 @@ export function createNewThreadHandler(router: AnyRouter) {
       carrySourceShell?.interactionMode ??
       carrySourceDraft?.interactionMode ??
       null;
-    const project = projects.find(
-      (candidate) =>
-        candidate.id === projectRef.projectId &&
-        candidate.environmentId === projectRef.environmentId,
-    );
     const projectSettings = resolveProjectSettings(
       targetServerSettings,
       project?.id ?? null,

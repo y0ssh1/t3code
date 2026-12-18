@@ -3,6 +3,12 @@ import type { AssistantCitation } from "@t3tools/contracts";
 import { collectAssistantCitations } from "@t3tools/shared/assistantCitations";
 import { collectComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import {
+  hasThreadLinks,
+  replaceThreadLinks,
+  threadLinkLabelText,
+  type ThreadLink,
+} from "@t3tools/shared/threadLinks";
+import {
   collectComposerInlineTokens,
   composerMathRanges,
   type ComposerInlineToken,
@@ -33,6 +39,12 @@ export type ComposerPromptSegment =
   | {
       type: "citation";
       citation: AssistantCitation;
+      source: string;
+    }
+  | {
+      type: "thread-link";
+      link: ThreadLink;
+      label: string | null;
       source: string;
     }
   | {
@@ -98,6 +110,28 @@ function collectModelTokens(text: string, inlineTokens: ReadonlyArray<ComposerIn
     .map((mention) => ({ ...mention, type: "model" as const }));
 }
 
+// A URL left by a refused thread import is still a link, not an attachment. Keep the
+// original spelling for copy, draft history and send, including any Markdown label.
+function collectThreadLinks(text: string) {
+  const links: Array<
+    Extract<ComposerPromptSegment, { type: "thread-link" }> & { start: number; end: number }
+  > = [];
+  replaceThreadLinks(text, (link, label, start, end) => {
+    if (link.environmentId !== null) {
+      links.push({
+        type: "thread-link",
+        link,
+        label: label ? threadLinkLabelText(label) : null,
+        source: text.slice(start, end),
+        start,
+        end,
+      });
+    }
+    return undefined;
+  });
+  return links;
+}
+
 export function collectComposerPromptInlineTokens(text: string) {
   const inlineTokens = collectComposerInlineTokens(text, { findMath: markdownMathRanges });
   const models = collectModelTokens(text, inlineTokens);
@@ -107,12 +141,13 @@ export function collectComposerPromptInlineTokens(text: string) {
       : [...inlineTokens, ...models].sort((left, right) => left.start - right.start);
   const citations = collectAssistantCitations(text);
   const references = collectComposerContextReferences(text);
-  if (citations.length === 0 && references.length === 0) return tokens;
+  if (citations.length === 0 && references.length === 0 && !hasThreadLinks(text)) return tokens;
 
   // An unfinished @ mention can otherwise consume the start of a link label.
   const links = [
     ...citations.map((match) => ({ ...match, type: "citation" as const })),
     ...references.map((match) => ({ ...match, type: "context-reference" as const })),
+    ...collectThreadLinks(text),
   ];
   return [
     ...tokens.filter(
@@ -141,6 +176,8 @@ function splitPromptTextIntoComposerSegments(text: string): ComposerPromptSegmen
 
     if (match.type === "citation") {
       segments.push({ type: "citation", citation: match.citation, source: match.source });
+    } else if (match.type === "thread-link") {
+      segments.push(match);
     } else if (match.type === "context-reference") {
       segments.push({
         type: "context-reference",

@@ -2,6 +2,7 @@ import { availableScratchWorkspaceRoot } from "@t3tools/client-runtime/operation
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import {
+  AuthOrchestrationOperateScope,
   type EnvironmentId,
   type ProjectId,
   resolveEnvironmentMachineKind,
@@ -14,6 +15,8 @@ import {
 } from "@t3tools/client-runtime/state/project-grouping";
 import { useProjects } from "../state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "../state/environments";
+import { useEnvironmentsWithScope } from "../state/session";
+import { isRegularProfileFor, regularRunProject } from "../lib/personalRunTarget";
 import { useClientSettings } from "./useSettings";
 
 export function useLogicalProjectEnvironments(
@@ -21,6 +24,7 @@ export function useLogicalProjectEnvironments(
   scratchDraft: boolean,
 ): readonly EnvironmentOption[] {
   const { environments } = useEnvironments();
+  const canRun = useEnvironmentsWithScope(environments, AuthOrchestrationOperateScope);
   const allProjects = useProjects();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
@@ -29,6 +33,12 @@ export function useLogicalProjectEnvironments(
   const environmentById = new Map(
     environments.map((environment) => [environment.environmentId, environment]),
   );
+  const availableConfig = (id: EnvironmentId) => {
+    const environment = environmentById.get(id);
+    return environment?.connection.phase === "connected" && canRun.has(id)
+      ? environment.serverConfig
+      : null;
+  };
   const envs: EnvironmentOption[] = [];
   const pushEnvironment = (environmentId: EnvironmentId, projectId: ProjectId | null) => {
     const environment = environmentById.get(environmentId) ?? null;
@@ -49,6 +59,16 @@ export function useLogicalProjectEnvironments(
       );
       if (scratchRoot === null && environment.environmentId !== activeProject.environmentId)
         continue;
+      if (
+        environment.environmentId !== activeProject.environmentId &&
+        environments.some((other) => {
+          const regular = availableConfig(other.environmentId);
+          return (
+            regular?.scratchWorkspaceRoot && isRegularProfileFor(environment.serverConfig, regular)
+          );
+        })
+      )
+        continue;
       const scratchProject =
         environment.environmentId === activeProject.environmentId
           ? activeProject
@@ -64,6 +84,18 @@ export function useLogicalProjectEnvironments(
     for (const p of allProjects) {
       if (seen.has(p.environmentId)) continue;
       if (deriveLogicalProjectKeyFromSettings(p, projectGroupingSettings) !== logicalKey) continue;
+      // A thread or an existing draft on Personal must keep showing its actual owner.
+      if (
+        p.environmentId !== activeProject.environmentId &&
+        regularRunProject(
+          p,
+          allProjects,
+          projectGroupingSettings,
+          environmentById.get(p.environmentId)?.serverConfig,
+          availableConfig,
+        )
+      )
+        continue;
       seen.add(p.environmentId);
       pushEnvironment(p.environmentId, p.id);
     }

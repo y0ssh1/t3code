@@ -53,6 +53,15 @@ describe("importPastedComposerText", () => {
     expect(importPastedComposerText(withBrackets, importAll([]))).toBe(chip("Fix login"));
   });
 
+  it("keeps a copied editor chip as a URL if its thread cannot be imported", () => {
+    const target = threadChipCopyTarget(thread, "Private notes");
+    const pasted = clipboard({
+      "text/plain": `See ${chip("Private notes")}`,
+      [COMPOSER_CONTEXT_CLIPBOARD_MIME]: encodeComposerContextFragment(target.fragment!)!,
+    });
+    expect(importPastedComposerText(pasted, () => new Map())).toBe(`See ${target.value}`);
+  });
+
   it("imports CRLF and CR clipboard text with LF line breaks", () => {
     expect(
       importPastedComposerText(clipboard({ "text/plain": "x\r\n\r\ny\rz" }), () => new Map()),

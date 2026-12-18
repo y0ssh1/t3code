@@ -851,6 +851,12 @@ function atomJsonForSegment(
       attrs: { citation: segment.citation, source: segment.source, citeKey: randomNodeKey() },
     };
   }
+  if (segment.type === "thread-link") {
+    return {
+      type: "composer-thread-link",
+      attrs: { link: segment.link, label: segment.label, source: segment.source },
+    };
+  }
   return {
     type: "composer-context-reference",
     attrs: {
@@ -928,6 +934,7 @@ export function buildTiptapContent(
     blocks?: boolean;
     literalText?: boolean;
     literalLength?: number;
+    literalThreadLinks?: boolean;
     isKnownModel?: IsKnownModel;
   },
 ): Record<string, unknown>[] {
@@ -974,6 +981,7 @@ export function buildTiptapContent(
       return splitPromptIntoComposerSegments(chunk.text)
         .map((segment) => {
           if (segment.type === "text") return segment.text;
+          if (segment.type === "thread-link" && options?.literalThreadLinks) return segment.source;
           const atom = atomJsonForSegment(segment, chips);
           if (!atom) return segment.source;
           atoms.push(atom);
@@ -1238,6 +1246,7 @@ function readAtomSource(node: ProseMirrorNode): string {
     case "composer-mention":
     case "composer-model":
     case "composer-citation":
+    case "composer-thread-link":
     case "composer-context-reference":
       return typeof attrs.source === "string" ? attrs.source : "";
     case "composer-skill": {

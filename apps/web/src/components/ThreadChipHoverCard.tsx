@@ -21,6 +21,7 @@ export function ThreadChipHoverCard(props: {
   project: ChipProject | null;
   shell: EnvironmentThreadShell | null;
   unreadable: boolean;
+  linkOnly?: boolean;
 }) {
   const gt = useGT();
   const { shell } = props;
@@ -85,6 +86,11 @@ export function ThreadChipHoverCard(props: {
           <div className="min-w-0 truncate text-foreground/75">{modelLabel}</div>
         </div>
       ) : null}
+      {props.linkOnly && (
+        <div className="text-secondary-label">
+          {gt`Only the link will be sent. The conversation is not attached.`}
+        </div>
+      )}
       {props.unreadable ? (
         <div className="flex min-w-0 items-start gap-2 text-warning">
           <CircleAlertIcon aria-hidden className="mt-0.5 size-3 shrink-0 stroke-current" />
