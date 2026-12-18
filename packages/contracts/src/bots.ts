@@ -11,6 +11,7 @@ import {
 import { canonicalJsonDigest } from "./canonicalDigest.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
+import { RuntimeMode } from "./providerPolicy.ts";
 
 export const isBotThread = (id: ThreadId) => id.startsWith("personal-bot-");
 
@@ -818,6 +819,7 @@ export const BotOpenInput = Schema.Struct({
   slackTopic: Schema.optionalKey(SlackAlert.fields.topic),
   slackTimestamp: Schema.optionalKey(SlackAlert.fields.timestamp),
   modelSelection: ModelSelection,
+  runtimeMode: Schema.optionalKey(RuntimeMode),
   request: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(5000))),
 });
 export const BotThread = Schema.Struct({

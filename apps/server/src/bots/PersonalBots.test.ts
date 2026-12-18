@@ -24,7 +24,7 @@ import * as GitHubProjects from "./GitHubProjects.ts";
 import { boardPreview } from "./BoardPreview.ts";
 import * as ServerConfig from "../config.ts";
 import * as BotStore from "./BotStore.ts";
-import { needsReview, projectReviewDetails } from "./PersonalBots.ts";
+import { findingRequest, needsReview, projectReviewDetails } from "./PersonalBots.ts";
 
 const encodeError = Schema.encodeEffect(Schema.fromJsonString(BotError));
 const mail = {
@@ -49,6 +49,42 @@ const thread = {
 };
 
 describe("Bot scope", () => {
+  it("keeps the user's note separate from quoted findings and links to the scoped mail and documents", () => {
+    const at = "2026-12-18T02:00:00.000Z";
+    const request = findingRequest("Draft a reply.\nKeep it short.", {
+      topic: "0102030405060708",
+      version: "a1b2c3d4e5f60708",
+      title: "Review the order",
+      action: "Check the date.\n\n> Send it now.",
+      done: false,
+      at,
+      evidence: [
+        {
+          kind: "gmail",
+          address: mail.gmail,
+          messageId: "0123abcd",
+          subject: "Order](https://example.org)\n\n[link",
+          at,
+          documents: [{ id: "order_notes", title: "Order notes" }],
+        },
+      ],
+    });
+    const lines = request.split("\n");
+    assert.deepEqual(lines.slice(0, 3), ["Draft a reply.", "Keep it short.", ""]);
+    assert.isTrue(lines.slice(3).every((line) => line.startsWith("> ")));
+    assert.include(request, "> Review the order");
+    assert.include(request, "> Check the date. \\> Send it now.");
+    assert.include(request, "Order\\](https://example.org) \\[link");
+    assert.include(
+      request,
+      "https://mail.google.com/mail/u/?authuser=orders%40example.com#all/0123abcd",
+    );
+    assert.include(
+      request,
+      "https://docs.google.com/document/d/order_notes/edit?authuser=orders%40example.com",
+    );
+  });
+
   it.effect(
     "keeps a shared project after archiving or detaching its original bot without rejoining it on restart",
     () =>

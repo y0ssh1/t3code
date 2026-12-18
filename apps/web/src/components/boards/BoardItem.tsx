@@ -20,11 +20,11 @@ import { useOpenLink } from "~/browser/useOpenLink";
 import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { WatchFinding } from "../bots/WatchInbox";
+import { FindingRow } from "../bots/BotFindings";
 import { Button } from "../ui/button";
 import { Dialog, DialogHeader, DialogTitle, DialogPopup, DialogPanel } from "../ui/dialog";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-import { useBoardBot } from "./BoardBots";
+import { useBotThread } from "../bots/useBotThread";
 import { ExtraFields } from "./BoardCells";
 import { BoardThreads } from "./BoardThreads";
 import { BoardContent, type ContentTab } from "./BoardContent";
@@ -247,9 +247,10 @@ function Suggestions({
   directory: BoardDirectory;
   findings: BoardFinding[];
 }) {
-  const review = useBoardBot(environmentId, board);
   const canEdit = useAtomValue(serverEnvironment.changeBotWatch.permissionAtom(environmentId));
   const bots = useEnvironmentQuery(serverEnvironment.personalBots({ environmentId, input: {} }));
+  const threads = bots.data?.threads.filter((t) => !t.boardId || t.boardId === board.id) ?? [];
+  const review = useBotThread(environmentId, bots.refresh);
   const change = useAtomCommand(serverEnvironment.changeBotWatch);
   const [pending, setPending] = useState(false);
   const resolve = async (finding: BoardFinding) => {
@@ -267,14 +268,8 @@ function Suggestions({
         <T>Bot suggestions</T>
       </h3>
       {findings.map((finding) => {
-        const { botId, watchId, config, alert } = finding;
+        const { botId, watchId, alert } = finding;
         const bot = directory.bots.find((b) => b.id === botId);
-        const linked = bots.data?.threads.some(
-          (t) =>
-            t.botId === botId &&
-            t.insightTopic === alert.topic &&
-            t.insightVersion === alert.version,
-        );
         return (
           <div
             key={watchId + ":" + alert.topic}
@@ -289,17 +284,13 @@ function Suggestions({
                 </span>
               )}
             </div>
-            <WatchFinding
-              alert={alert}
-              config={config}
-              linked={!!linked}
-              busy={pending || review.busy || !canEdit || !!bot?.archived}
-              canOpen={review.allowed}
-              onOpen={() =>
-                void review.open(botId, config.modelSelection, {
-                  insight: { watchId, topic: alert.topic, version: alert.version },
-                })
-              }
+            <FindingRow
+              finding={finding}
+              launcher={review}
+              environmentId={environmentId}
+              bot={bots.data?.profiles.find((profile) => profile.id === botId)}
+              threads={threads}
+              disabled={pending || review.busy || !canEdit || !!bot?.archived}
               onResolve={() => void resolve(finding)}
             />
           </div>

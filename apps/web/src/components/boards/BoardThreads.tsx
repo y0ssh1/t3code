@@ -36,7 +36,7 @@ import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { scheduledTaskDefaultModel } from "../settings/scheduledTasksSettings.logic";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-import { useBoardBot } from "./BoardBots";
+import { useBotThread } from "../bots/useBotThread";
 
 export function BoardThreads({
   environmentId,
@@ -68,7 +68,7 @@ export function BoardThreads({
   );
   const allowed = useAtomValue(serverEnvironment.openBoardThread.permissionAtom(environmentId));
   const open = useAtomCommand(serverEnvironment.openBoardThread, { reportFailure: false });
-  const review = useBoardBot(environmentId, board);
+  const review = useBotThread(environmentId);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
   const [projectId, setProject] = useState("");
@@ -101,7 +101,14 @@ export function BoardThreads({
   const model = selection ?? scheduledTaskDefaultModel(settings, bot ? null : project, entries);
   const launch = async () => {
     if (!model || busy || !allowed || (botId && !bot) || (projectId && !project)) return;
-    if (bot) return void review.open(bot.id, model, { itemId: item.id });
+    if (bot)
+      return void review.open({
+        botId: bot.id,
+        boardId: board.id,
+        itemId: item.id,
+        modelSelection: model,
+        request: gt`Review this issue and its comments. Report changes, the review date, open questions and proposed next steps here. Do not post or make changes.`,
+      });
     setPending(true);
     setError(undefined);
     const result = await open({

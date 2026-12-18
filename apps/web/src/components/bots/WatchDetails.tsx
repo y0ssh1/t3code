@@ -3,41 +3,20 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import {
-  botMailUrl,
-  botDocumentUrl,
-  botIssueUrl,
-  type BotProfile,
-  type BotList,
-  type BotInsight,
-  type BotWatchCommand,
-  type BotWatchConfig,
-  type ModelSelection,
-  type EnvironmentId,
-  type BotOpenInput,
-} from "@t3tools/contracts";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { buildThreadRouteParams } from "~/threadRoutes";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { type BotProfile, type BotWatchCommand, type EnvironmentId } from "@t3tools/contracts";
+import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, useLocale } from "gt-react";
 import {
-  ArrowUpRightIcon,
-  CheckIcon,
-  ExternalLinkIcon,
-  FileTextIcon,
   HistoryIcon,
   MailIcon,
   MessageSquareIcon,
-  CircleDotIcon,
   PauseIcon,
   PlayIcon,
   PlusIcon,
   RadioIcon,
   RefreshCwIcon,
-  Undo2Icon,
 } from "lucide-react";
 import { useState } from "react";
-import { useOpenLink } from "~/browser/useOpenLink";
 import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -57,40 +36,50 @@ import {
 import { useProjectGrant } from "./ProjectFeed";
 import { WatchSetup } from "./WatchSetup";
 
-export function WatchInbox({
-  bot,
-  supportsDrive,
-  boardId,
-  mailOnly,
-  environmentId,
-  threads,
-  disabled,
-  canOpen,
-  onOpen,
-}: {
-  bot: BotProfile;
-  supportsDrive: boolean;
-  boardId?: string;
-  mailOnly?: boolean;
-  environmentId: EnvironmentId;
-  threads: typeof BotList.Type.threads;
-  disabled: boolean;
-  canOpen: boolean;
-  onOpen: (ref: NonNullable<typeof BotOpenInput.Type.insight>, model: ModelSelection) => void;
-}) {
-  const gt = useGT();
-  const locale = useLocale();
-  const project = !mailOnly && bot.githubProject;
-  const navigate = useNavigate();
+export function useBotWatch(
+  environmentId: EnvironmentId,
+  target: { botId: string; boardId?: string; mailOnly?: boolean } | null,
+) {
   const allowed = useAtomValue(serverEnvironment.changeBotWatch.permissionAtom(environmentId));
+  const enabled = allowed && target !== null;
+  const boardId = target?.boardId;
+  const mailOnly = target?.mailOnly;
   const query = useEnvironmentQuery(
-    allowed
+    enabled
       ? serverEnvironment.botWatches({
           environmentId,
-          input: { botId: bot.id, ...(boardId ? { boardId } : {}) },
+          input: { botId: target.botId, ...(boardId ? { boardId } : {}) },
         })
       : null,
   );
+  return {
+    enabled,
+    boardId,
+    mailOnly,
+    watch: query.data?.find((w) => !mailOnly || w.details?.config.kind === "gmail"),
+    loading: enabled && !query.data && !query.error,
+    error: query.error,
+  };
+}
+
+export function WatchDetails({
+  bot,
+  supportsDrive,
+  environmentId,
+  query,
+  disabled,
+}: {
+  bot: BotProfile;
+  supportsDrive: boolean;
+  environmentId: EnvironmentId;
+  query: ReturnType<typeof useBotWatch>;
+  disabled: boolean;
+}) {
+  const gt = useGT();
+  const locale = useLocale();
+  const { boardId, mailOnly, watch } = query;
+  const project = !mailOnly && bot.githubProject;
+  const navigate = useNavigate();
   const change = useAtomCommand(serverEnvironment.changeBotWatch);
   const [grant, setGrant] = useProjectGrant(environmentId, bot.id, boardId);
   const [dialog, setDialog] = useState<"setup" | "compare" | "stop" | "history" | null>(null);
@@ -102,7 +91,7 @@ export function WatchInbox({
     setDialog(value);
   };
   const submit = async (input: BotWatchCommand) => {
-    if (!allowed || busy) return;
+    if (!query.enabled || busy) return;
     setPending(true);
     setError(undefined);
     const result = await change({ environmentId, input });
@@ -118,16 +107,15 @@ export function WatchInbox({
     if (input.type === "stop" && grant?.watchId === input.watchId) setGrant(null);
     if (input.type !== "recordInputs") setDialog(null);
   };
-  const watch = query.data?.find((w) => !mailOnly || w.details?.config.kind === "gmail");
   const details = watch?.details;
-  if (!allowed) return null;
+  if (!query.enabled) return null;
   if (query.error)
     return (
       <p className="text-sm text-destructive" role="alert">
         {query.error}
       </p>
     );
-  if (!query.data)
+  if (query.loading)
     return (
       <p className="text-sm text-muted-foreground">
         <T>Loading…</T>
@@ -144,7 +132,7 @@ export function WatchInbox({
       show(kind);
     };
     return (
-      <section className="flex flex-wrap items-center justify-between gap-3 border-y border-border/70 py-4">
+      <section className="flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-4">
         <div className="space-y-1 text-sm">
           <h3 className="flex items-center gap-2 font-medium">
             {mailOnly ? (
@@ -195,8 +183,6 @@ export function WatchInbox({
       </section>
     );
   }
-  const active = details.alerts.filter((a) => !a.done);
-  const done = details.alerts.filter((a) => a.done);
   const paused = watch.status === "paused";
   const checking = watch.status === "checking";
   const { config } = details;
@@ -221,27 +207,9 @@ export function WatchInbox({
             ? gt`The sources have changed. Stop this watch and select them again.`
             : null;
   const disabledReview = busy || checking || paused || waiting;
-  const row = (alert: BotInsight) => {
-    const linked = threads.some(
-      (t) => t.insightTopic === alert.topic && t.insightVersion === alert.version,
-    );
-    const item = { ...ref, topic: alert.topic, version: alert.version };
-    return (
-      <WatchFinding
-        key={alert.topic}
-        alert={alert}
-        linked={linked}
-        config={config}
-        canOpen={canOpen}
-        busy={busy}
-        onOpen={() => onOpen(item, config.modelSelection)}
-        onResolve={() => void submit({ type: "resolve", ...item, done: !alert.done })}
-      />
-    );
-  };
   return (
     <section className="min-w-0 space-y-4">
-      <div className="space-y-3 border-y border-border/70 py-3">
+      <div className="space-y-3 border-t border-border/70 pt-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
             {config.kind !== "project" && <MailIcon className="size-4" aria-label={gt`Gmail`} />}
@@ -381,28 +349,11 @@ export function WatchInbox({
           </p>
         )}
       </div>
-      {active.length > 0 && (
-        <div>
-          <h3 className="flex items-center gap-2 text-sm font-medium">
-            <T>Needs attention</T>
-            <Badge variant="secondary">{active.length}</Badge>
-          </h3>
-          <div className="divide-y divide-border/60">{active.map(row)}</div>
-        </div>
-      )}
       <FollowUps
         items={details.followUps}
         disabled={busy}
         cancel={(id) => void submit({ type: "cancelFollowUp", ...ref, id })}
       />
-      {done.length > 0 && (
-        <details>
-          <summary className="cursor-pointer text-sm text-muted-foreground">
-            <T>Handled</T> ({done.length})
-          </summary>
-          <div className="divide-y divide-border/60">{done.map(row)}</div>
-        </details>
-      )}
       {dialog === "history" && hasHistory && (
         <MailHistoryDialog
           {...ref}
@@ -464,137 +415,5 @@ export function WatchInbox({
         </Dialog>
       )}
     </section>
-  );
-}
-
-export function WatchFinding({
-  alert,
-  linked,
-  config,
-  canOpen,
-  busy,
-  onOpen,
-  onResolve,
-}: {
-  alert: BotInsight;
-  linked: boolean;
-  config: BotWatchConfig;
-  canOpen: boolean;
-  busy: boolean;
-  onOpen: () => void;
-  onResolve: () => void;
-}) {
-  const gt = useGT();
-  const locale = useLocale();
-  const openLink = useOpenLink(null);
-  const clock = new Intl.DateTimeFormat(locale, {
-    hour: "numeric",
-    minute: "2-digit",
-    month: "short",
-    day: "numeric",
-  });
-  return (
-    <article className="min-w-0 space-y-2 py-4">
-      <h4 className="font-medium wrap-anywhere">{alert.title}</h4>
-      <p className="text-sm leading-relaxed text-muted-foreground wrap-anywhere">{alert.action}</p>
-      {alert.evidence.map((e) => {
-        const linkClass =
-          "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 py-0.5 text-xs text-muted-foreground hover:text-foreground hover:underline";
-        const at = <time dateTime={e.at}>{clock.format(Date.parse(e.at))}</time>;
-        if (e.kind === "thread") {
-          const project =
-            config.kind === "project"
-              ? config.projects.find(
-                  (p) => p.environmentId === e.environmentId && p.projectId === e.projectId,
-                )
-              : undefined;
-          const target = scopeThreadRef(e.environmentId, e.threadId);
-          return (
-            <Link
-              key={`${e.environmentId}:${e.threadId}`}
-              to="/$environmentId/$threadId"
-              params={buildThreadRouteParams(target)}
-              className={linkClass}
-            >
-              <MessageSquareIcon className="size-3.5" />
-              {project && <span className="truncate">{project.name}</span>}
-              <span className="min-w-0 truncate">{e.title}</span>
-              {at}
-              <ArrowUpRightIcon className="size-3" />
-            </Link>
-          );
-        }
-        const url =
-          e.kind === "issue"
-            ? botIssueUrl(e)
-            : e.kind === "slack"
-              ? e.url
-              : botMailUrl(e.address, e.messageId);
-        return (
-          <div key={url}>
-            <a
-              href={url}
-              onClick={(event) => {
-                event.preventDefault();
-                void openLink(url, { event }).catch(console.error);
-              }}
-              className={linkClass}
-            >
-              {e.kind === "issue" ? (
-                <CircleDotIcon className="size-3.5" />
-              ) : e.kind === "slack" ? (
-                <MessageSquareIcon className="size-3.5" />
-              ) : (
-                <MailIcon className="size-3.5" />
-              )}
-              <span className="wrap-anywhere">
-                {e.kind === "issue"
-                  ? `${e.repository}#${e.number}`
-                  : e.kind === "slack"
-                    ? gt`Slack`
-                    : e.address}
-              </span>
-              <span className="min-w-0 truncate">
-                {e.kind === "issue" || e.kind === "slack" ? e.title : e.subject}
-              </span>
-              {at}
-              <ExternalLinkIcon className="size-3" />
-            </a>
-            {e.kind === "gmail" &&
-              e.documents?.map((d) => {
-                const href = botDocumentUrl(e.address, d.id);
-                return (
-                  <a
-                    className={linkClass}
-                    key={d.id}
-                    href={href}
-                    onClick={(event) => {
-                      event.preventDefault();
-                      void openLink(href, { event }).catch(console.error);
-                    }}
-                  >
-                    <FileTextIcon className="size-3.5" />
-                    <span>
-                      <T>Google Docs</T>
-                    </span>
-                    <span className="min-w-0 truncate">{d.title}</span>
-                    <ExternalLinkIcon className="size-3" />
-                  </a>
-                );
-              })}
-          </div>
-        );
-      })}
-      <div className="flex flex-wrap gap-2 pt-1">
-        <Button size="sm" variant="outline" disabled={busy || !canOpen} onClick={() => onOpen()}>
-          {linked ? gt`Open thread` : gt`Investigate in a thread`}
-          <ArrowUpRightIcon />
-        </Button>
-        <Button size="sm" variant="ghost" disabled={busy} onClick={() => onResolve()}>
-          {alert.done ? <Undo2Icon /> : <CheckIcon />}
-          {alert.done ? gt`Reopen` : gt`Mark handled`}
-        </Button>
-      </div>
-    </article>
   );
 }

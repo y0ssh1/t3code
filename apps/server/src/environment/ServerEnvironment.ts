@@ -297,6 +297,7 @@ export const make = Effect.gen(function* () {
       triage: true,
       projectBoards: true,
       personalBots: true,
+      botThreadRuntimeMode: true,
       botGmailAccounts: true,
       botSlackApps: true,
       botDrive: true,

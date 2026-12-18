@@ -1,7 +1,9 @@
 import {
   BotError,
   botDocumentUrl,
+  type BotEvidence,
   type BotGmailInput,
+  type BotInsight,
   botMailUrl,
   botGmailAddresses,
   type BotGmailOptions,
@@ -18,12 +20,13 @@ import {
   MessageId,
   ProjectId,
   type ScheduledTask,
+  type SlackAlert,
   ThreadId,
   botIssueUrl,
   projectBoardId,
 } from "@t3tools/contracts";
+import { formatThreadLink } from "@t3tools/shared/threadLinks";
 import * as Context from "effect/Context";
-import * as Schema from "effect/Schema";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -108,11 +111,12 @@ export function needsReview(
   );
 }
 
+function reviewDates(item: BotProjectItem) {
+  return `Project Target: ${item.target ?? "unset"} • Start: ${item.start ?? "unset"} • Updated: ${item.updatedAt}`;
+}
+
 function reviewDetails(item: BotProjectItem) {
-  return [
-    item.issue ? botIssueUrl(item.issue) : "",
-    `Project Target: ${item.target ?? "unset"} • Start: ${item.start ?? "unset"} • Updated: ${item.updatedAt}`,
-  ].join("\n");
+  return [item.issue ? botIssueUrl(item.issue) : "", reviewDates(item)].join("\n");
 }
 
 export function projectReviewDetails(
@@ -142,7 +146,59 @@ function sharedMessages({ messages }: Conversation, bot: string) {
     )
     .join("\n\n");
 }
-const encodeInsight = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+
+function quotedText(text: string) {
+  return text
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/[\\`*_[\]<>~|&$]/g, "\\$&");
+}
+
+function sourceLink(label: string, url: string) {
+  return `[${quotedText(label)}](<${url}>)`;
+}
+
+function findingSource(source: BotEvidence, item?: BotProjectItem) {
+  const at = source.at.replace("T", " ").replace(/:\d\d(?:\.\d+)?Z$/, " UTC");
+  switch (source.kind) {
+    case "gmail": {
+      const label = source.documents ? `Gmail · ${source.address}` : "Gmail";
+      const mail = sourceLink(
+        source.subject ? `${label} · ${source.subject}` : label,
+        botMailUrl(source.address, source.messageId),
+      );
+      const docs = source.documents?.map((doc) =>
+        sourceLink(`Google Docs · ${doc.title}`, botDocumentUrl(source.address, doc.id)),
+      );
+      return [`${mail} · ${at}`, ...(docs ?? [])].join("  \n");
+    }
+    case "issue": {
+      const url = botIssueUrl(source);
+      const issue = sourceLink(`${source.repository}#${source.number} · ${source.title}`, url);
+      const dates =
+        item?.issue && botIssueUrl(item.issue) === url ? `  \n${reviewDates(item)}` : "";
+      return `${issue} · ${at}${dates}`;
+    }
+    case "slack":
+      return `${sourceLink(`Slack · ${source.title}`, source.url)} · ${at}`;
+    case "thread":
+      return `T3 · ${formatThreadLink(source, source.title)} · ${at}`;
+  }
+}
+
+export function findingRequest(
+  request: string,
+  alert: BotInsight | SlackAlert,
+  item?: BotProjectItem,
+) {
+  const sources =
+    "evidence" in alert
+      ? alert.evidence.map((source) => findingSource(source, item))
+      : [sourceLink(alert.source || "Slack", alert.url)];
+  const context = [quotedText(alert.title), quotedText(alert.action), sources.join("  \n")];
+  return `${request}\n\n${context.join("\n\n").replace(/^/gm, "> ")}`;
+}
+
 const make = Effect.gen(function* () {
   const store = yield* BotStore.BotRegistry;
   const checks = yield* SlackChecks.SlackChecks;
@@ -606,7 +662,7 @@ const make = Effect.gen(function* () {
           ).slice(0, 200),
           titleRenamed: !!insight || !!issue || !!alert || !!shared,
           modelSelection: input.modelSelection,
-          runtimeMode: "approval-required",
+          runtimeMode: input.runtimeMode ?? "approval-required",
           interactionMode: "default",
           workspaceStrategy: { type: "root" },
           createdBy: "user",
@@ -636,6 +692,7 @@ const make = Effect.gen(function* () {
         .pipe(Effect.mapError(BotError.wrap("thread")));
     }
     if (input.request) {
+      const findingAlert = insight ?? alert;
       const requestId = insight
         ? `finding:${insight.version}`
         : timestamp
@@ -649,51 +706,13 @@ const make = Effect.gen(function* () {
           messageId: MessageId.make(`bot-message:${threadId}:${requestId}`),
           threadId,
           projectId,
-          text: insight
-            ? [
-                input.request,
-                yield* encodeInsight({
-                  title: insight.title,
-                  suggestion: insight.action,
-                  sources: insight.evidence.map((e) => {
-                    switch (e.kind) {
-                      case "gmail":
-                        return {
-                          subject: e.subject,
-                          at: e.at,
-                          url: botMailUrl(e.address, e.messageId),
-                          ...(e.documents
-                            ? {
-                                address: e.address,
-                                messageId: e.messageId,
-                                documents: e.documents.map((d) => ({
-                                  title: d.title,
-                                  url: botDocumentUrl(e.address, d.id),
-                                })),
-                              }
-                            : {}),
-                        };
-                      case "issue":
-                        return {
-                          title: e.title,
-                          at: e.at,
-                          url: botIssueUrl(e),
-                          current: item ? reviewDetails(item) : undefined,
-                        };
-                      case "slack":
-                      case "thread":
-                        return e;
-                    }
-                  }),
-                }).pipe(Effect.mapError(BotError.wrap("thread"))),
-              ].join("\n\n")
+          text: findingAlert
+            ? findingRequest(input.request, findingAlert, item)
             : shared
               ? `${input.request}\n\n${sharedMessages(shared, profile.name)}`
-              : alert
-                ? `${alert.url}\n${input.request}`
-                : item
-                  ? `${reviewDetails(item)}\n${input.request}`
-                  : input.request,
+              : item
+                ? `${reviewDetails(item)}\n${input.request}`
+                : input.request,
           attachments: [],
           mode: "queue",
           createdBy: "user",
