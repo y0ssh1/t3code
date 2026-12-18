@@ -416,6 +416,7 @@ export const make = Effect.fn("BotWatches.make")(function* () {
               (m, i) =>
                 m.page ||
                 latest.current.mail[i]?.page ||
+                m.lastSent !== latest.current.mail[i]?.lastSent ||
                 !Equal.equals(m.sentPage, latest.current.mail[i]?.sentPage) ||
                 !Equal.equals(m.queue, latest.current.mail[i]?.queue) ||
                 !Equal.equals(m.seen, latest.current.mail[i]?.seen),
@@ -521,7 +522,7 @@ export const make = Effect.fn("BotWatches.make")(function* () {
         }
         records.push({ event, replay: result.replay });
         yield* save({ ...(reserved ? charged() : pass), mail: result.mail }, false, result.updates);
-        MailChecks.discardOldPreviews(preview, result.mail);
+        MailChecks.discardOldPreviews(preview, result.mail, [...watch.alerts, ...result.updates]);
         return 60;
       }),
     );
@@ -778,9 +779,10 @@ export const make = Effect.fn("BotWatches.make")(function* () {
         if (input.type === "pause") {
           if (watch.paused === input.paused) return;
           const now = yield* nowMillis;
-          const mail = watch.mail.map(({ identity, address }) => ({
+          const mail = watch.mail.map(({ identity, address, matchedReplies }) => ({
             identity,
             address,
+            ...(matchedReplies && { matchedReplies }),
             through: now,
             seen: [],
             queue: [],

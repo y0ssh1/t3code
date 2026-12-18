@@ -154,7 +154,16 @@ const fixture = Effect.fn("test.watches")(function* (comparison = false, drive?:
     reviewWait: Effect.void,
     latestId: "123456ab",
     threadReads: 0,
-    firstMailbox: new Array<{ id: string; labels: string[]; email_ts: string }>(),
+    firstMailbox: new Array<{
+      id: string;
+      labels: string[];
+      email_ts: string;
+      thread_id?: string;
+      subject?: string;
+      snippet?: string;
+      to?: string[];
+    }>(),
+    headers: new Map<string, Record<string, string>>(),
   };
   const project = (): BotProject => ({
     title: "Release",
@@ -286,24 +295,30 @@ const fixture = Effect.fn("test.watches")(function* (comparison = false, drive?:
               ],
             };
           }),
-        metadata: (id) =>
-          inputs.removed && address === first
-            ? Effect.fail(new BotError({ reason: "gmail" }))
-            : Effect.succeed({
-                id,
-                thread_id: "000000ab",
-                label_ids: ["INBOX"],
-                payload: {
-                  headers:
-                    address === first
-                      ? [
-                          { name: "Cc", value: "group@example.com, ".repeat(16) },
-                          { name: "CC", value: `Alex Orders <${address.toUpperCase()}>` },
-                          { name: "Bcc", value: "private@example.com" },
-                        ]
-                      : [],
-                },
-              }),
+        metadata: (id) => {
+          if (inputs.removed && address === first)
+            return Effect.fail(new BotError({ reason: "gmail" }));
+          const row = address === first ? inputs.firstMailbox.find((m) => m.id === id) : undefined;
+          return Effect.succeed({
+            id,
+            thread_id: row?.thread_id ?? "000000ab",
+            label_ids: row?.labels ?? ["INBOX"],
+            payload: {
+              headers:
+                address === first
+                  ? [
+                      ...Object.entries(inputs.headers.get(id) ?? {}).map(([name, value]) => ({
+                        name,
+                        value,
+                      })),
+                      { name: "Cc", value: "group@example.com, ".repeat(16) },
+                      { name: "CC", value: `Alex Orders <${address.toUpperCase()}>` },
+                      { name: "Bcc", value: "private@example.com" },
+                    ]
+                  : [],
+            },
+          });
+        },
       }),
     }),
     reviewBot: {
@@ -978,6 +993,66 @@ describe("Opt-in bot watches", () => {
       assert.equal((yield* next).pending, 2);
       assert.lengthOf(prompts, 3);
     }).pipe(Effect.provide(layer)),
+  );
+  it.effect(
+    "matches split Gmail replies without retiring a parallel request to the same person",
+    () =>
+      Effect.gen(function* () {
+        const { watches, read, inputs, prompts } = yield* fixture();
+        const contact = "advisor@example.org";
+        inputs.headers.set("123456ab", {
+          From: "Advisor <advisor@example.org>",
+          "Message-ID": "<finance-1@example.org>",
+          Subject: "融資の件（案件番号：BK-18264）",
+        });
+        yield* watches.change({ ...start, config: { ...config, accounts: [first], limit: 0 } });
+        const { watchId } = yield* read("watching");
+        const ref = { botId: bot.id, watchId };
+        const review = Effect.gen(function* () {
+          yield* watches.change({ type: "review", ...ref });
+          return yield* read("watching");
+        });
+        const original = (yield* review).details!.alerts[0]!;
+        inputs.headers.set("beef0010", {
+          From: "Service <noreply@example.org>",
+          "Reply-To": contact,
+          Subject: "別件のお知らせ（案件番号：BK-18265）",
+        });
+        inputs.firstMailbox = [
+          { id: "beef0010", thread_id: "beef0010", labels: ["INBOX"], email_ts: String(now) },
+        ];
+        assert.equal((yield* review).pending, 2);
+        const send = Effect.fn("test.send")(function* (id: string, subject: string, to = contact) {
+          inputs.firstMailbox = [
+            {
+              id,
+              thread_id: id,
+              subject,
+              to: [to],
+              labels: ["SENT"],
+              email_ts: String(DateTime.toEpochMillis(yield* DateTime.now) + 1),
+            },
+          ];
+          yield* TestClock.adjust("1 minute");
+          const at = DateTime.formatIso(yield* DateTime.now);
+          return yield* read("watching", watches, (w) => w.details?.checkedAt === at);
+        });
+        assert.equal((yield* send("beef0011", "書類のご送付")).pending, 2);
+        assert.equal(
+          (yield* send("beef0012", "案件番号：BK-18265の回答", "other@example.org")).pending,
+          2,
+        );
+        assert.equal((yield* send("beef0013", "案件番号：BK-182650の回答")).pending, 2);
+        assert.equal((yield* send("beef0016", "BK-18265-Aの回答")).pending, 2);
+        assert.equal((yield* send("beef0017", "BK-18265の資料送付依頼")).pending, 2);
+        assert.equal((yield* send("beef0018", "Fwd: 案件番号：BK-18265の回答")).pending, 2);
+        const answered = yield* send("beef0014", "案件番号：BK-18265の回答");
+        assert.equal(answered.pending, 1);
+        assert.equal(answered.details?.alerts.find((a) => !a.done)?.topic, original.topic);
+        inputs.headers.set("beef0015", { "In-Reply-To": "<finance-1@example.org>" });
+        assert.equal((yield* send("beef0015", "最新の試算表を添付します")).pending, 0);
+        assert.lengthOf(prompts, 2);
+      }).pipe(Effect.provide(layer)),
   );
   it.effect("keeps equal Gmail IDs in separate reviews and narrowed findings across restarts", () =>
     Effect.gen(function* () {

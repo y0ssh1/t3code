@@ -275,7 +275,18 @@ export const makeMail = Effect.fn("CodexApps.makeMail")(function* (launch: Launc
             call(gmailRead, link, {
               message_id: messageId,
               format: "metadata",
-              metadata_headers: ["From", "To", "Cc", "Subject", "Date"],
+              metadata_headers: [
+                "From",
+                "To",
+                "Cc",
+                "Subject",
+                "Date",
+                "Message-ID",
+                "Reply-To",
+                "In-Reply-To",
+                "References",
+                "Auto-Submitted",
+              ],
             }).pipe(Effect.onError(() => invalidate)),
         };
       },

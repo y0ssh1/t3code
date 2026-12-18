@@ -5,7 +5,11 @@ Open **Bots** from the sidebar or use **Open bots** in the command palette. Sele
 Select a bot to see Slack and Gmail requests together under **Needs attention**, newest first. Open the source link to check the original. While the watch is running, a request moves to **Handled** when the bot sees one of these actions.
 
 - In Slack, you react with an emoji on the linked message or reply in its thread after that message.
-- In Gmail, the watched mailbox sends a reply in the same conversation after the request. In a shared mailbox, a teammate’s sent reply counts too.
+- In Gmail, the watched mailbox sends a reply after the request. In a shared mailbox, a teammate’s sent reply counts too.
+
+Gmail replies in the original thread count automatically. In a different thread, T3 checks that you wrote to the original sender or the notification’s designated reply address. It looks for a direct reference to the original email, or a response that matches a single open request by case number or a specific subject. Writing to the same person about something else leaves the request open.
+
+If you replied only inside another service, Gmail may have no sent reply to check. Mark the notification handled yourself in that case.
 
 Reading a message or saving a draft leaves the request open. These checks run even with **Manual only** and use no AI reviews. A new request in the same conversation can appear again.
 

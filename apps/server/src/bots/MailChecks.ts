@@ -17,6 +17,7 @@ import * as FollowUps from "./FollowUps.ts";
 import * as LinkedDocs from "./LinkedDocs.ts";
 import * as MailContext from "./MailContext.ts";
 import type * as MailHistory from "./MailHistory.ts";
+import * as MailReplies from "./MailReplies.ts";
 import { priority } from "./SlackReview.ts";
 import {
   budget,
@@ -77,14 +78,22 @@ const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 const minute = 60_000;
 const queueLimit = 96;
 const previewKey = (box: Mailbox, id: string) => `${box.identity}:${id}`;
-export type Previews = Map<
-  string,
-  ReturnType<typeof MailContext.searchHeaders> & { subject: string; snippet: string }
->;
-export function discardOldPreviews(previews: Previews, mail: readonly Mailbox[]) {
+type Preview = ReturnType<typeof MailContext.searchHeaders> & { subject: string; snippet: string };
+export type Previews = Map<string, Preview | { target: MailReplies.Target | null }>;
+export function discardOldPreviews(
+  previews: Previews,
+  mail: readonly Mailbox[],
+  alerts: readonly BotInsight[],
+) {
   const keep = new Set(
     mail.flatMap((box) => box.queue.flatMap((m) => (m.recheck ? [] : [previewKey(box, m.id)]))),
   );
+  for (const alert of alerts) {
+    const [source] = alert.evidence;
+    if (alert.done || source.kind !== "gmail") continue;
+    const box = mail.find((m) => m.address === source.address);
+    if (box) keep.add(previewKey(box, source.messageId));
+  }
   for (const key of previews.keys()) if (!keep.has(key)) previews.delete(key);
 }
 
@@ -151,6 +160,11 @@ function fields(meta: typeof MessageMetadata.Type) {
     thread: meta.thread_id,
     labels: meta.label_ids ?? [],
     from: header("from").slice(0, 180),
+    replyTo: header("reply-to").trim(),
+    messageId: header("message-id").trim(),
+    inReplyTo: header("in-reply-to").trim(),
+    references: header("references").trim(),
+    autoSubmitted: header("auto-submitted").trim().toLowerCase(),
     to: header("to"),
     cc: header("cc"),
     subject: header("subject").slice(0, 200),
@@ -203,6 +217,73 @@ const sentTime = Effect.fn("MailChecks.sentTime")(function* (reader: Reader, mes
   if (meta.thread === message.thread_id && isSent(meta.labels)) return meta.at;
 });
 
+type OpenRequest = { alert: BotInsight; id: string; at: number };
+
+const replyTargets = Effect.fn("MailChecks.replyTargets")(function* (
+  reader: Reader,
+  watch: Watch,
+  box: Mailbox,
+  previews: Previews,
+  open: ReadonlyMap<string, OpenRequest>,
+) {
+  const requests = [...open.values()];
+  const missing = requests.filter((r) => {
+    const cached = previews.get(previewKey(box, r.id));
+    return !cached || !("target" in cached);
+  });
+  // After restart, rebuild the in-memory reply addresses in small batches. Don't guess
+  // which request is unique until all of its potential siblings have been checked.
+  const batch = missing.slice(0, 6);
+  yield* Effect.forEach(
+    batch,
+    Effect.fnUntraced(function* (request) {
+      const meta = yield* readMetadata(reader, request.id);
+      if (!meta.thread || topicFor(watch, box, meta.thread) !== request.alert.topic)
+        return yield* new BotError({ reason: "scope" });
+      previews.set(previewKey(box, request.id), { target: MailReplies.target(meta) ?? null });
+    }),
+    { concurrency: 2, discard: true },
+  );
+  if (batch.length < missing.length) return;
+  return requests.flatMap((request) => {
+    const cached = previews.get(previewKey(box, request.id));
+    return cached && "target" in cached && cached.target
+      ? [{ ...request, target: cached.target }]
+      : [];
+  });
+});
+
+const matchReply = Effect.fn("MailChecks.matchReply")(function* (
+  reader: Reader,
+  targets: NonNullable<Effect.Success<ReturnType<typeof replyTargets>>>,
+  message: Message,
+  at: number,
+  to: ReadonlySet<string>,
+) {
+  const candidates = targets.filter(
+    (r) => r.at < at && r.id !== message.id && to.has(r.target.contact),
+  );
+  if (!candidates.length) return;
+  const sent = yield* readMetadata(reader, message.id);
+  if (
+    sent.thread !== message.thread_id ||
+    !isSent(sent.labels) ||
+    (sent.autoSubmitted && sent.autoSubmitted !== "no")
+  )
+    return;
+  const parent = MailReplies.parent(sent);
+  if (parent) {
+    const exact = candidates.filter((r) => r.target.messageId === parent);
+    if (exact.length) return exact.length === 1 ? exact[0]?.alert : undefined;
+  }
+  const matches = MailReplies.answer(message);
+  if (!matches) return;
+  const matching = candidates.filter(
+    (r) => (!parent || r.target.cases.size > 0) && matches(r.target),
+  );
+  return matching.length === 1 ? matching[0]?.alert : undefined;
+});
+
 const catchUpSent = Effect.fn("MailChecks.catchUpSent")(function* (
   reader: Reader,
   box: Mailbox,
@@ -212,14 +293,15 @@ const catchUpSent = Effect.fn("MailChecks.catchUpSent")(function* (
 ) {
   // A full queue stops inbound pagination, but replies can still retire open requests.
   const full = box.queue.length >= queueLimit;
-  if (!Number.isFinite(oldest) || (!full && box.sentPage === null)) return null;
-  const start = box.sentPage === null ? Math.max(oldest, box.through - 5 * minute) : oldest;
-  const after = box.sentPage?.after ?? Math.floor(start / 1000) - 1;
-  const before = box.sentPage?.before ?? Math.floor((full ? now : box.through) / 1000) + 1;
+  const saved = box.lastSent === undefined ? undefined : box.sentPage;
+  if (!Number.isFinite(oldest) || (!full && saved === null)) return null;
+  const start = saved === null ? Math.max(oldest, box.through - 5 * minute) : oldest;
+  const after = saved?.after ?? Math.floor(start / 1000) - 1;
+  const before = saved?.before ?? Math.floor((full ? now : box.through) / 1000) + 1;
   const page = yield* search(
     reader,
     `in:sent after:${after} before:${before} -in:drafts`,
-    box.sentPage?.cursor,
+    saved?.cursor,
   ).pipe(
     Effect.catchIf(
       (e) => e.reason === "gmail",
@@ -227,11 +309,11 @@ const catchUpSent = Effect.fn("MailChecks.catchUpSent")(function* (
     ),
   );
   // Retry a failed or expired history search without disturbing the inbox cursor.
-  if (!page || (page.next_page_token && page.next_page_token === box.sentPage?.cursor))
+  if (!page || (page.next_page_token && page.next_page_token === saved?.cursor))
     return { after, before };
   for (const message of page.emails) if (isSent(message.labels)) yield* record(message);
   const cursor = page.next_page_token;
-  return cursor ? { after, before, cursor } : null;
+  return cursor ? { after, before, cursor, ...(saved?.retried && { retried: true }) } : null;
 });
 
 const scanPage = Effect.fn("MailChecks.scanPage")(function* (
@@ -244,7 +326,7 @@ const scanPage = Effect.fn("MailChecks.scanPage")(function* (
   answered: Set<BotInsight>,
 ) {
   const { since } = watch;
-  const open = new Map<string, { alert: BotInsight; id: string; at: number }>();
+  const open = new Map<string, OpenRequest>();
   let oldest = Infinity;
   for (const alert of watch.alerts) {
     const [source] = alert.evidence;
@@ -256,19 +338,71 @@ const scanPage = Effect.fn("MailChecks.scanPage")(function* (
     oldest = Math.min(oldest, at);
   }
   const queue = new Map(box.queue.map((c) => [c.thread, c]));
-  const record = Effect.fn("MailChecks.recordSent")(function* (message: Message) {
+  const checked = new Set<string>();
+  // Delayed reviews can replay the same sent page after the first match is already closed.
+  const matchedReplies = new Set(box.matchedReplies);
+  const targets = yield* Effect.cached(replyTargets(reader, watch, box, previews, open));
+  let pendingTargets = false;
+  let retryHeaders = false;
+  let lastSent = box.lastSent ?? (queue.size ? box.through : 0);
+  const record = Effect.fn("MailChecks.recordSent")(function* (message: Message, seen = false) {
     const thread = message.thread_id;
-    if (!thread) return;
-    const finding = open.get(topicFor(watch, box, thread));
+    if (!thread || checked.has(message.id)) return;
+    checked.add(message.id);
+    const topic = topicFor(watch, box, thread);
+    const finding = open.get(topic);
     const queued = queue.get(thread);
-    if (!finding && !queued) return;
+    lastSent = Math.max(lastSent, timestamp(message.email_ts) ?? now);
+    if (!open.size && !queued) return;
     const at = yield* sentTime(reader, message);
     if (at === undefined) return;
     if (finding && finding.id !== message.id && at > finding.at) answered.add(finding.alert);
     if (queued && queued.id !== message.id && at > queued.at) queue.delete(thread);
+    if (
+      seen ||
+      at <= oldest ||
+      queued ||
+      matchedReplies.has(message.id) ||
+      watch.alerts.some((a) => a.topic === topic)
+    )
+      return;
+    const to = MailReplies.recipients(message.to);
+    to.delete(box.address.toLowerCase());
+    if (!to.size || MailReplies.isForwardOrAutomatic(message.subject)) return;
+    const match = yield* targets.pipe(
+      Effect.flatMap((ready) => {
+        if (ready) return matchReply(reader, ready, message, at, to);
+        pendingTargets = true;
+        return Effect.undefined;
+      }),
+      Effect.catchIf(
+        (e) => e.reason === "gmail",
+        () => {
+          retryHeaders = true;
+          return Effect.undefined;
+        },
+      ),
+    );
+    if (match) {
+      matchedReplies.add(message.id);
+      answered.add(match);
+    }
   });
   const sentPage = yield* catchUpSent(reader, box, oldest, now, record);
-  if (queue.size >= queueLimit) return { ...box, sentPage, queue: [...queue.values()] };
+  const progress = () => ({
+    lastSent,
+    ...(matchedReplies.size > 0 && { matchedReplies: [...matchedReplies].slice(-512) }),
+    sentPage:
+      pendingTargets || (retryHeaders && !box.sentPage?.retried)
+        ? {
+            after: Math.floor(oldest / 1000) - 1,
+            before: Math.floor(now / 1000) + 1,
+            ...(retryHeaders && { retried: true }),
+          }
+        : sentPage,
+    queue: [...queue.values()],
+  });
+  if (queue.size >= queueLimit) return { ...box, ...progress() };
   const after = Math.floor(Math.max(since, box.through - 5 * minute) / 1000) - 1;
   const before = box.page?.before ?? now;
   const query = `after:${after} before:${Math.floor(before / 1000) + 1} -in:spam -in:trash -in:drafts -category:promotions -category:social`;
@@ -280,7 +414,7 @@ const scanPage = Effect.fn("MailChecks.scanPage")(function* (
     const ref = { messageId: message.id, threadId: thread };
     if (isSent(message.labels)) {
       const previous = queue.get(thread);
-      yield* record(message);
+      yield* record(message, seen.has(message.id));
       if (!seen.has(message.id))
         items.push({
           ...ref,
@@ -343,9 +477,8 @@ const scanPage = Effect.fn("MailChecks.scanPage")(function* (
     address: box.address,
     identity: box.identity,
     through: next ? box.through : before,
-    sentPage,
+    ...progress(),
     seen: [...seen].slice(-512),
-    queue: [...queue.values()],
     ...(next ? { page: { before, cursor: next } } : {}),
   } satisfies Mailbox;
 });
@@ -384,7 +517,7 @@ export const collect = Effect.fn("MailChecks.collect")(function* (
       }),
     { concurrency: 2 },
   );
-  discardOldPreviews(previews, mail);
+  discardOldPreviews(previews, mail, watch.alerts);
   return { mail, unavailable, scans, answered };
 });
 
@@ -480,7 +613,8 @@ export const review = Effect.fn("MailChecks.review")(function* (
           return null;
         }
         // Gmail can omit the excerpt in metadata mode, so fall back to the search preview.
-        const preview = previews.get(previewKey(box, c.id));
+        const cached = previews.get(previewKey(box, c.id));
+        const preview = cached && "subject" in cached ? cached : undefined;
         const m = {
           ...meta,
           from: meta.from || preview?.from || "",
@@ -505,6 +639,7 @@ export const review = Effect.fn("MailChecks.review")(function* (
         const topic = topicFor(watch, box, c.thread);
         return {
           topic,
+          target: MailReplies.target(m),
           version: canonicalJsonDigest(
             documents.length ? [box.identity, c.id, documents] : [box.identity, c.id],
           ),
@@ -535,6 +670,7 @@ export const review = Effect.fn("MailChecks.review")(function* (
   );
   const messages = entries.filter((entry) => entry !== null);
   const updates: BotInsight[] = [];
+  let firstRequest = Infinity;
   const scheduled = new Map<string, FollowUps.FollowUp>();
   let replay: MailHistory.Replay | undefined;
   const slots =
@@ -623,6 +759,8 @@ export const review = Effect.fn("MailChecks.review")(function* (
         done: false,
       };
       if (!valid(item)) continue;
+      firstRequest = Math.min(firstRequest, entry.candidate.at);
+      previews.set(previewKey(box, id), { target: entry.target ?? null });
       updates.push(item);
       decisions.set(id, {
         outcome: "alert",
@@ -641,6 +779,13 @@ export const review = Effect.fn("MailChecks.review")(function* (
       m === box
         ? {
             ...m,
+            // A reply may already have passed through search while the request was waiting for review.
+            ...((m.lastSent ?? 0) > firstRequest && {
+              sentPage: {
+                after: Math.min(m.sentPage?.after ?? Infinity, Math.floor(firstRequest / 1000) - 1),
+                before: Math.floor(now / 1000) + 1,
+              },
+            }),
             queue: m.queue.flatMap((c) => {
               const result = decisions.get(c.id);
               if (!result) return [c];

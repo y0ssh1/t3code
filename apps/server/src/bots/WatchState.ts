@@ -33,13 +33,16 @@ const Mailbox = Schema.Struct({
   seen: Schema.Array(GmailMessageId),
   queue: Schema.Array(Candidate),
   page: Schema.optionalKey(Schema.Struct({ before: Schema.Number, cursor: Schema.String })),
-  // Undefined on older mailboxes. Null once their sent mail has been checked.
+  // Older watches only looked for replies in the original Gmail thread.
+  lastSent: Schema.optionalKey(Schema.Number),
+  matchedReplies: Schema.optionalKey(Schema.Array(GmailMessageId)),
   sentPage: Schema.optionalKey(
     Schema.NullOr(
       Schema.Struct({
         after: Schema.Number,
         before: Schema.Number,
         cursor: Schema.optionalKey(Schema.String),
+        retried: Schema.optionalKey(Schema.Boolean),
       }),
     ),
   ),
