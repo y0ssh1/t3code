@@ -63,7 +63,13 @@ function fixture(
     results?: string;
     pagination?: string;
     owner?: string;
-    messages?: readonly { ts: string; user: string; text: string; bot_id?: string }[];
+    messages?: readonly {
+      ts: string;
+      user: string;
+      text: string;
+      bot_id?: string;
+      reactions?: { users: string[] }[];
+    }[];
   } = {},
 ) {
   const queries: unknown[] = [];
@@ -495,6 +501,7 @@ describe("Slack watches", () => {
           [{ ...request, text: "<@" + user + "> ありがとうございます！ 🙏" }],
           [{ ...request, text: "<@" + user + "> :+1:" }],
           [request, { ts: reply, user, text: "done" }],
+          [{ ...request, reactions: [{ users: [user] }] }],
         ]) {
           const sample = fixture({ messages });
           yield* sample.run();
@@ -516,6 +523,65 @@ describe("Slack watches", () => {
         );
         assert.deepEqual(switched.queries, []);
       }),
+  );
+
+  it.effect("checks open channel posts for the owner's reaction and respects a manual reopen", () =>
+    Effect.gen(function* () {
+      const state = {
+        ...slackState,
+        alerts: [alert, { ...alert, topic: "G00000002:" + root }],
+        seen: [alert.topic],
+      };
+      const source = {
+        slack: { ...slack, target: channel, additionalChannels: ["G00000002"], reviewLimit: 0 },
+        slackState: state,
+      } as const;
+      const reacted = fixture({
+        results: "No results found.",
+        messages: [{ ...request, reactions: [{ users: ["U00000003", user] }] }],
+      });
+      const result = yield* reviewPage(reacted.connection, reacted.assess, source, now);
+      assert.lengthOf(reacted.queries, 3);
+      assert.deepEqual(reacted.prompts, []);
+      assert.deepEqual(result.reviews, []);
+      assert.deepEqual(SlackMonitor.mergeAlerts(state.alerts, result.updates), [
+        state.alerts[1],
+        { ...alert, done: true },
+      ]);
+      const reopened = { ...alert, reopenedAt: DateTime.toEpochMillis(now) };
+      assert.deepEqual(SlackMonitor.mergeAlerts([reopened], result.updates), [reopened]);
+      const reopenedState = { ...state, alerts: [reopened] };
+      assert.deepEqual((yield* reacted.run(reopenedState, channel)).updates, []);
+      const other = fixture({
+        results: "No results found.",
+        messages: [
+          { ...request, reactions: [{ users: ["U00000003"] }] },
+          { ...request, ts: reply, reactions: [{ users: [user] }] },
+        ],
+      });
+      assert.deepEqual((yield* other.run({ ...state, alerts: [alert] }, channel)).updates, []);
+    }),
+  );
+
+  it.effect("applies a reply only to the earlier request in the same Slack thread", () =>
+    Effect.gen(function* () {
+      const later = "1797300020.000003";
+      const sample = fixture({
+        results: "No results found.",
+        messages: [
+          request,
+          { ts: reply, user, text: "Done" },
+          { ...request, ts: later, text: "Please confirm the new date." },
+        ],
+      });
+      const result = yield* sample.run({ ...slackState, alerts: [alert] });
+      assert.deepEqual(result.updates[0], { ...alert, done: true });
+      const merged = SlackMonitor.mergeAlerts([alert], result.updates);
+      assert.equal(merged[0]?.timestamp, later);
+      assert.equal(merged[0]?.done, false);
+      assert.deepEqual(SlackMonitor.mergeAlerts(merged, [result.updates[0]!]), merged);
+      assert.deepEqual((yield* sample.run({ ...slackState, alerts: merged })).updates, []);
+    }),
   );
 
   it.effect(

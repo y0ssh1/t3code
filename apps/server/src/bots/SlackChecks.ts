@@ -26,7 +26,8 @@ type Source = Pick<BotStore.Profile, "purpose" | "memory"> & {
   readonly slack: SlackSource;
   readonly slackState: BotStore.SlackState;
 };
-type ScanResult = Omit<BotStore.SlackState, "alerts"> & { readonly updates: readonly SlackAlert[] };
+type Alerts = BotStore.SlackState["alerts"];
+type ScanResult = Omit<BotStore.SlackState, "alerts"> & { readonly updates: Alerts };
 interface ReviewOptions {
   readonly manual: boolean;
   readonly reserve: (result: ScanResult) => Effect.Effect<boolean, BotError>;
@@ -52,6 +53,15 @@ const decodeThread = Schema.decodeUnknownEffect(
           text: Schema.optionalKey(Schema.NullOr(Schema.String)),
           user: Schema.optionalKey(Schema.NullOr(Schema.String)),
           bot_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
+          reactions: Schema.optionalKey(
+            Schema.NullOr(
+              Schema.Array(
+                Schema.Struct({
+                  users: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.String))),
+                }),
+              ),
+            ),
+          ),
         }),
       ),
     }),
@@ -108,30 +118,56 @@ function parseSearch(text: string, target: string): Hit[] | null {
   return hits;
 }
 
+type Reference = Pick<Hit, "topic" | "timestamp">;
 const readMessages = Effect.fn("SlackChecks.readMessages")(function* (
   connection: Connection,
-  hit: Pick<Hit, "channel" | "root" | "timestamp">,
+  slack: SlackSource,
+  { topic, timestamp }: Reference,
 ) {
+  const [channel, root] = topic.split(":");
+  if (
+    !channel ||
+    !root ||
+    (isChannel(slack.target)
+      ? !slackTargets(slack).includes(channel)
+      : (slack.target === "direct") !== channel.startsWith("D"))
+  )
+    return yield* new BotError({ reason: "scope" });
   const { owner_id, slack_data: data } = yield* decodeThread(
     yield* connection.read("read_thread", {
-      channel_id: hit.channel,
-      message_ts: hit.root,
+      channel_id: channel,
+      message_ts: root,
       include_structured_content: true,
-      oldest: hit.timestamp.slice(0, 10),
+      oldest: timestamp.slice(0, 10),
       limit: 100,
     }),
   ).pipe(Effect.mapError(BotError.wrap("slack")));
-  if (
-    owner_id !== connection.user ||
-    data.channel_id !== hit.channel ||
-    data.message_ts !== hit.root
-  )
+  if (owner_id !== connection.user || data.channel_id !== channel || data.message_ts !== root)
     return yield* new BotError({ reason: "scope" });
-  return data.messages;
+  return { messages: data.messages, channel, root };
 });
 
+type ReadThread = (entry: Reference) => ReturnType<typeof readMessages>;
+type Messages = Effect.Success<ReturnType<ReadThread>>["messages"];
+
+function answered(
+  messages: Messages,
+  { timestamp, reopenedAt }: { timestamp: string; reopenedAt?: number },
+  user: string,
+) {
+  // Slack doesn't timestamp reactions. A manual reopen wins over reactions on that post.
+  return messages.some((m) =>
+    m.ts === timestamp
+      ? reopenedAt === undefined && m.reactions?.some((r) => r.users?.includes(user))
+      : m.ts > timestamp &&
+        m.user === user &&
+        !m.bot_id &&
+        (reopenedAt === undefined || Number(m.ts) * 1000 > reopenedAt),
+  );
+}
+
 function candidate(
-  messages: Effect.Success<ReturnType<typeof readMessages>>,
+  messages: Messages,
   hit: Hit,
   user: string,
   requireMention: boolean,
@@ -142,7 +178,7 @@ function candidate(
     return null;
   if (acknowledgement(message.text, user)) return null;
   if (requireMention && !message.text.includes(`<@${user}>`)) return null;
-  if (messages.some((m) => m.user === user && m.ts > hit.timestamp)) return null;
+  if (answered(messages, hit, user)) return null;
   const context = messages
     .filter((m) => m.ts !== hit.timestamp && (m.ts === hit.root || m.ts > hit.timestamp))
     .filter((m) => m.text && !m.bot_id)
@@ -161,6 +197,7 @@ function excerpt(text: string, length: number) {
 
 const collectPage = Effect.fn("SlackChecks.collectPage")(function* (
   connection: Connection,
+  read: ReadThread,
   target: string,
   state: BotStore.SlackState,
   time: number,
@@ -204,7 +241,7 @@ const collectPage = Effect.fn("SlackChecks.collectPage")(function* (
     [...topics.values()],
     Effect.fnUntraced(function* (group) {
       group.sort((a, b) => a.timestamp.localeCompare(b.timestamp));
-      const messages = yield* readMessages(connection, group[0]!);
+      const { messages } = yield* read(group[0]!);
       for (const hit of group.reverse()) {
         const result = candidate(messages, hit, connection.user, target === "mentions");
         if (result) return result;
@@ -213,72 +250,57 @@ const collectPage = Effect.fn("SlackChecks.collectPage")(function* (
     }),
     { concurrency: 2 },
   )).filter((c) => c !== null);
-  // Mention searches miss replies that don't repeat the @mention. Rotate through open
-  // conversations, reading at most one extra thread per check regardless of inbox size.
-  let followed = state.followed;
-  if (target === "mentions" && !state.page && !cursor) {
-    const pending = state.alerts.filter((alert) => !alert.done && !topics.has(alert.topic));
-    const next = pending.findIndex((alert) => alert.topic === followed) + 1;
-    const previous = pending[next] ?? pending[0];
-    if (previous) {
-      followed = previous.topic;
-      const [channel, root] = previous.topic.split(":");
-      if (!channel || !root) return yield* unavailable();
-      const since = Math.max(Number(previous.timestamp) * 1000, state.since);
-      const messages = yield* readMessages(connection, {
-        channel,
-        root,
-        timestamp: (since / 1000).toFixed(6),
-      }).pipe(
-        Effect.catchIf(
-          (error) => error.reason === "slack",
-          () => Effect.succeed([]),
-        ),
-      );
-      const replies = messages.filter(
-        (m) =>
-          m.ts > previous.timestamp &&
-          Number(m.ts) * 1000 >= state.since &&
-          Number(m.ts) * 1000 <= before &&
-          !seen.has(`${channel}:${m.ts}`),
-      );
-      for (const reply of replies) seen.add(`${channel}:${reply.ts}`);
-      const latest = replies.findLast(
-        (m) =>
-          !!m.user && !m.bot_id && !!m.text?.trim() && !acknowledgement(m.text, connection.user),
-      );
-      if (latest) {
-        const timestamp = latest.ts;
-        const url = `${new URL(previous.url).origin}/archives/${channel}/p${timestamp.replace(".", "")}?thread_ts=${root}&cid=${channel}`;
-        const update = candidate(
-          messages,
-          {
-            channel,
-            root,
-            timestamp,
-            topic: previous.topic,
-            source: previous.source,
-            url,
-            id: `${channel}:${timestamp}`,
-          },
-          connection.user,
-          false,
-          true,
-        );
-        if (update) candidates.push(update);
-      }
-    }
-  }
   return {
     window: {
       through: cursor ? state.through : before,
       ...(cursor ? { page: { before, cursor } } : {}),
-      ...(followed ? { followed } : {}),
       seen: [...seen].slice(-500),
     },
     candidates,
   };
 });
+
+// Mention search misses replies that don't repeat the @mention.
+function followMention(
+  previous: SlackAlert,
+  { messages, channel, root }: Effect.Success<ReturnType<ReadThread>>,
+  user: string,
+  since: number,
+  before: number,
+  seen: Set<string>,
+) {
+  const replies = messages.filter(
+    (m) =>
+      m.ts > previous.timestamp &&
+      Number(m.ts) * 1000 >= since &&
+      Number(m.ts) * 1000 <= before &&
+      !seen.has(`${channel}:${m.ts}`),
+  );
+  for (const reply of replies) seen.add(`${channel}:${reply.ts}`);
+  const latest = replies.findLast(
+    (m) => !!m.user && !m.bot_id && !!m.text?.trim() && !acknowledgement(m.text, user),
+  );
+  if (latest) {
+    const timestamp = latest.ts;
+    const url = `${new URL(previous.url).origin}/archives/${channel}/p${timestamp.replace(".", "")}?thread_ts=${root}&cid=${channel}`;
+    return candidate(
+      messages,
+      {
+        channel,
+        root,
+        timestamp,
+        topic: previous.topic,
+        source: previous.source,
+        url,
+        id: `${channel}:${timestamp}`,
+      },
+      user,
+      false,
+      true,
+    );
+  }
+  return null;
+}
 
 // Slack search cursors belong to one query. Rotate bounded batches so a busy channel
 // cannot monopolize a watch or advance a different channel's unread window.
@@ -292,6 +314,7 @@ export function nextScanSeconds(state: Pick<BotStore.SlackState, "page" | "chann
 
 const collectChannels = Effect.fn("SlackChecks.collectChannels")(function* (
   connection: Connection,
+  read: ReadThread,
   targets: readonly string[],
   state: BotStore.SlackState,
   time: number,
@@ -319,6 +342,7 @@ const collectChannels = Effect.fn("SlackChecks.collectChannels")(function* (
       const run = (resume: boolean) =>
         collectPage(
           connection,
+          read,
           id,
           {
             ...since,
@@ -371,29 +395,14 @@ const collectChannels = Effect.fn("SlackChecks.collectChannels")(function* (
 });
 
 const reload = Effect.fn("SlackChecks.reload")(function* (
-  connection: Connection,
+  read: ReadThread,
   entry: BotStore.QueuedConversation,
-  slack: SlackSource,
+  user: string,
+  target: string,
 ) {
-  const { target } = slack;
-  const [channel, root] = entry.topic.split(":");
-  if (
-    !channel ||
-    !root ||
-    (isChannel(target)
-      ? !slackTargets(slack).includes(channel)
-      : (target === "direct") !== channel.startsWith("D"))
-  )
-    return yield* new BotError({ reason: "scope" });
+  const { messages, channel, root } = yield* read(entry);
   const hit = { ...entry, channel, root, id: channel + ":" + entry.timestamp };
-  const messages = yield* readMessages(connection, hit);
-  return candidate(
-    messages,
-    hit,
-    connection.user,
-    target === "mentions" && !entry.followUp,
-    entry.followUp,
-  );
+  return candidate(messages, hit, user, target === "mentions" && !entry.followUp, entry.followUp);
 });
 
 function payload(
@@ -430,25 +439,68 @@ export const reviewPage = Effect.fn("SlackChecks.reviewPage")(function* (
   const pending = new Map(
     state.queue
       ?.filter(
-        (item) => !item.followUp || state.alerts.some((a) => a.topic === item.topic && !a.done),
+        (item) =>
+          !item.followUp ||
+          state.alerts.some(
+            (a) => a.topic === item.topic && (!a.done || item.timestamp > a.timestamp),
+          ),
       )
       .map((item) => [item.topic, item]),
   );
+  const unchecked = new Map(state.alerts.filter((a) => !a.done).map((a) => [a.topic, a]));
+  const handled: Alerts[number][] = [];
+  const read: ReadThread = (entry) =>
+    readMessages(connection, slack, entry).pipe(
+      Effect.map((thread) => {
+        const alert = unchecked.get(entry.topic);
+        unchecked.delete(entry.topic);
+        if (alert && answered(thread.messages, alert, connection.user))
+          handled.push({ ...alert, done: true });
+        const queued = pending.get(entry.topic);
+        if (queued && answered(thread.messages, queued, connection.user))
+          pending.delete(entry.topic);
+        return thread;
+      }),
+    );
   // Apply backpressure to search before advancing its cursor. The unread window stays in Slack.
-  const { window, candidates: incoming } = queueFull(state)
+  const full = queueFull(state);
+  const { window, candidates: incoming } = full
     ? {
         window: {
           through: state.through,
           seen: state.seen,
           ...(state.page ? { page: state.page } : {}),
           ...(state.channelWindows ? { channelWindows: state.channelWindows } : {}),
-          ...(state.followed ? { followed: state.followed } : {}),
         },
-        candidates: [],
+        candidates: new Array<Candidate>(),
       }
     : slack.additionalChannels
-      ? yield* collectChannels(connection, slackTargets(slack), state, time)
-      : yield* collectPage(connection, target, state, time);
+      ? yield* collectChannels(connection, read, slackTargets(slack), state, time)
+      : yield* collectPage(connection, read, target, state, time);
+  // Reactions don't appear in search. Rotate one extra thread across the whole watch.
+  const remaining = [...unchecked.values()];
+  const index = remaining.findIndex((a) => a.topic === state.followed) + 1;
+  const previous = remaining[index] ?? remaining[0];
+  if (previous) {
+    const thread = yield* read(previous).pipe(
+      Effect.catchIf(
+        (error) => error.reason === "slack",
+        () => Effect.undefined,
+      ),
+    );
+    if (
+      thread &&
+      target === "mentions" &&
+      !full &&
+      !state.page &&
+      !("page" in window && window.page)
+    ) {
+      const seen = new Set(window.seen);
+      const update = followMention(previous, thread, connection.user, state.since, time, seen);
+      if (update) incoming.push(update);
+      window.seen = [...seen].slice(-500);
+    }
+  }
   const verified = new Map<string, Candidate>();
   for (const item of incoming) {
     const { topic, timestamp, source, url } = item.hit;
@@ -480,9 +532,10 @@ export const reviewPage = Effect.fn("SlackChecks.reviewPage")(function* (
     identity: state.identity,
     since: state.since,
     ...window,
+    ...(previous && { followed: previous.topic }),
     queue: [...pending.values()],
     reviews: [...reviews],
-    updates,
+    updates: [...handled, ...updates],
   });
   const manual = !!options?.manual;
   if (!queue.length || (!manual && (nextAt === undefined || time < nextAt))) return result([]);
@@ -494,7 +547,7 @@ export const reviewPage = Effect.fn("SlackChecks.reviewPage")(function* (
     (entry) => {
       const fresh = verified.get(entry.topic);
       if (fresh) return Effect.succeed(fresh);
-      return reload(connection, entry, slack).pipe(
+      return reload(read, entry, connection.user, target).pipe(
         Effect.catchIf(
           (error) => error.reason === "slack",
           () => Effect.undefined,

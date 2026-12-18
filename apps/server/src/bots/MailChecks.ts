@@ -75,6 +75,7 @@ const decodeThread = Schema.decodeUnknownEffect(
 const valid = Schema.is(BotInsight);
 const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 const minute = 60_000;
+const queueLimit = 96;
 const previewKey = (box: Mailbox, id: string) => `${box.identity}:${id}`;
 export type Previews = Map<
   string,
@@ -188,25 +189,108 @@ export const search = Effect.fn("MailChecks.search")(function* (
   return yield* decodePage(response).pipe(Effect.mapError(BotError.wrap("gmail")));
 });
 
+const topicFor = (watch: Watch, box: Mailbox, thread: string) =>
+  canonicalJsonDigest([watch.watchId, box.identity, thread]);
+
+type Message = (typeof pageSchema.Type.emails)[number];
+const isSent = (labels: readonly string[]) =>
+  labels.includes("SENT") && !labels.includes("DRAFT") && !labels.includes("SCHEDULED");
+
+const sentTime = Effect.fn("MailChecks.sentTime")(function* (reader: Reader, message: Message) {
+  const at = timestamp(message.email_ts);
+  if (at !== undefined) return at;
+  const meta = yield* readMetadata(reader, message.id);
+  if (meta.thread === message.thread_id && isSent(meta.labels)) return meta.at;
+});
+
+const catchUpSent = Effect.fn("MailChecks.catchUpSent")(function* (
+  reader: Reader,
+  box: Mailbox,
+  oldest: number,
+  now: number,
+  record: (message: Message) => Effect.Effect<void, BotError>,
+) {
+  // A full queue stops inbound pagination, but replies can still retire open requests.
+  const full = box.queue.length >= queueLimit;
+  if (!Number.isFinite(oldest) || (!full && box.sentPage === null)) return null;
+  const start = box.sentPage === null ? Math.max(oldest, box.through - 5 * minute) : oldest;
+  const after = box.sentPage?.after ?? Math.floor(start / 1000) - 1;
+  const before = box.sentPage?.before ?? Math.floor((full ? now : box.through) / 1000) + 1;
+  const page = yield* search(
+    reader,
+    `in:sent after:${after} before:${before} -in:drafts`,
+    box.sentPage?.cursor,
+  ).pipe(
+    Effect.catchIf(
+      (e) => e.reason === "gmail",
+      () => Effect.undefined,
+    ),
+  );
+  // Retry a failed or expired history search without disturbing the inbox cursor.
+  if (!page || (page.next_page_token && page.next_page_token === box.sentPage?.cursor))
+    return { after, before };
+  for (const message of page.emails) if (isSent(message.labels)) yield* record(message);
+  const cursor = page.next_page_token;
+  return cursor ? { after, before, cursor } : null;
+});
+
 const scanPage = Effect.fn("MailChecks.scanPage")(function* (
   reader: Reader,
   box: Mailbox,
-  since: number,
+  watch: Watch,
   now: number,
   previews: Previews,
   items: MailHistory.Detection[],
+  answered: Set<BotInsight>,
 ) {
-  if (box.queue.length >= 96) return box;
+  const { since } = watch;
+  const open = new Map<string, { alert: BotInsight; id: string; at: number }>();
+  let oldest = Infinity;
+  for (const alert of watch.alerts) {
+    const [source] = alert.evidence;
+    if (alert.done || source.kind !== "gmail" || source.address !== box.address) continue;
+    const received = timestamp(source.at);
+    if (received === undefined) continue;
+    const at = Math.max(received, alert.reopenedAt ?? 0);
+    open.set(alert.topic, { alert, id: source.messageId, at });
+    oldest = Math.min(oldest, at);
+  }
+  const queue = new Map(box.queue.map((c) => [c.thread, c]));
+  const record = Effect.fn("MailChecks.recordSent")(function* (message: Message) {
+    const thread = message.thread_id;
+    if (!thread) return;
+    const finding = open.get(topicFor(watch, box, thread));
+    const queued = queue.get(thread);
+    if (!finding && !queued) return;
+    const at = yield* sentTime(reader, message);
+    if (at === undefined) return;
+    if (finding && finding.id !== message.id && at > finding.at) answered.add(finding.alert);
+    if (queued && queued.id !== message.id && at > queued.at) queue.delete(thread);
+  });
+  const sentPage = yield* catchUpSent(reader, box, oldest, now, record);
+  if (queue.size >= queueLimit) return { ...box, sentPage, queue: [...queue.values()] };
   const after = Math.floor(Math.max(since, box.through - 5 * minute) / 1000) - 1;
   const before = box.page?.before ?? now;
   const query = `after:${after} before:${Math.floor(before / 1000) + 1} -in:spam -in:trash -in:drafts -category:promotions -category:social`;
   const page = yield* search(reader, query, box.page?.cursor);
   const seen = new Set(box.seen);
-  const queue = new Map(box.queue.map((c) => [c.thread, c]));
   const latest = new Set<string>();
   for (const message of page.emails) {
     const thread = message.thread_id ?? message.id;
     const ref = { messageId: message.id, threadId: thread };
+    if (isSent(message.labels)) {
+      const previous = queue.get(thread);
+      yield* record(message);
+      if (!seen.has(message.id))
+        items.push({
+          ...ref,
+          outcome: "sent",
+          ...(previous && !queue.has(thread) && { replaces: previous.id }),
+        });
+      seen.add(message.id);
+      latest.add(thread);
+      continue;
+    }
     if (latest.has(thread)) {
       if (!seen.has(message.id)) items.push({ ...ref, outcome: "superseded" });
       seen.add(message.id);
@@ -216,14 +300,7 @@ const scanPage = Effect.fn("MailChecks.scanPage")(function* (
     if (seen.has(message.id)) continue;
     seen.add(message.id);
     if (ignore(message.labels)) {
-      const sent = message.labels.includes("SENT");
-      const replaced = sent && queue.get(thread);
-      items.push({
-        ...ref,
-        outcome: sent ? "sent" : "filtered",
-        ...(replaced && { replaces: replaced.id }),
-      });
-      if (sent) queue.delete(thread);
+      items.push({ ...ref, outcome: "filtered" });
       continue;
     }
     if (sensitive(message.subject + " " + message.snippet)) {
@@ -266,6 +343,7 @@ const scanPage = Effect.fn("MailChecks.scanPage")(function* (
     address: box.address,
     identity: box.identity,
     through: next ? box.through : before,
+    sentPage,
     seen: [...seen].slice(-512),
     queue: [...queue.values()],
     ...(next ? { page: { before, cursor: next } } : {}),
@@ -280,6 +358,7 @@ export const collect = Effect.fn("MailChecks.collect")(function* (
 ) {
   const unavailable: string[] = [];
   const scans: MailHistory.Event[] = [];
+  const answered = new Set<BotInsight>();
   const mail = yield* Effect.forEach(
     watch.mail,
     (box, mailbox) =>
@@ -290,7 +369,7 @@ export const collect = Effect.fn("MailChecks.collect")(function* (
           return box;
         }
         const items: MailHistory.Detection[] = [];
-        return yield* scanPage(reader, box, watch.since, now, previews, items).pipe(
+        return yield* scanPage(reader, box, watch, now, previews, items, answered).pipe(
           Effect.tap(() => {
             if (items.length) scans.push({ type: "scan", mailbox, items });
             return Effect.void;
@@ -306,7 +385,7 @@ export const collect = Effect.fn("MailChecks.collect")(function* (
     { concurrency: 2 },
   );
   discardOldPreviews(previews, mail);
-  return { mail, unavailable, scans };
+  return { mail, unavailable, scans, answered };
 });
 
 const readyForReview = (m: Candidate, now: number, manual: boolean) =>
@@ -345,8 +424,6 @@ export function nextMailbox(
   )[0]?.box;
 }
 
-const topicFor = (watch: Watch, box: Mailbox, candidate: Candidate) =>
-  canonicalJsonDigest([watch.watchId, box.identity, candidate.thread]);
 function decision(c: Candidate, result: MailHistory.Decision) {
   return {
     messageId: c.id,
@@ -425,7 +502,7 @@ export const review = Effect.fn("MailChecks.review")(function* (
             LinkedDocs.candidate(selection.mode, m.from, m.subject, m.snippet))
             ? yield* linked(c.id)
             : [];
-        const topic = topicFor(watch, box, c);
+        const topic = topicFor(watch, box, c.thread);
         return {
           topic,
           version: canonicalJsonDigest(

@@ -33,6 +33,16 @@ const Mailbox = Schema.Struct({
   seen: Schema.Array(GmailMessageId),
   queue: Schema.Array(Candidate),
   page: Schema.optionalKey(Schema.Struct({ before: Schema.Number, cursor: Schema.String })),
+  // Undefined on older mailboxes. Null once their sent mail has been checked.
+  sentPage: Schema.optionalKey(
+    Schema.NullOr(
+      Schema.Struct({
+        after: Schema.Number,
+        before: Schema.Number,
+        cursor: Schema.optionalKey(Schema.String),
+      }),
+    ),
+  ),
 });
 export type Mailbox = typeof Mailbox.Type;
 const Watch = Schema.Struct({
@@ -57,7 +67,9 @@ const Watch = Schema.Struct({
   ),
   pendingComparisons: Schema.optionalKey(Schema.Int),
   mail: Schema.Array(Mailbox),
-  alerts: Schema.Array(BotInsight),
+  alerts: Schema.Array(
+    Schema.Struct({ ...BotInsight.fields, reopenedAt: Schema.optionalKey(Schema.Number) }),
+  ),
   reviews: Schema.Array(
     Schema.Struct({ at: Schema.Number, tokens: Schema.Int, manual: Schema.Boolean }),
   ),
@@ -152,12 +164,18 @@ export function previousFinding(watch: Watch, topic: string) {
     : undefined;
 }
 
-export function mergeInsights(alerts: readonly BotInsight[], updates: readonly BotInsight[]) {
+export function mergeInsights(alerts: Watch["alerts"], updates: readonly BotInsight[]) {
   const latest = new Map(alerts.map((a) => [a.topic, a]));
   for (const item of updates) {
     const previous = latest.get(item.topic);
     if (previous?.version === item.version) continue;
-    const repeated = previous && previous.title === item.title && previous.action === item.action;
+    const [source] = item.evidence;
+    const prior = previous?.evidence[0];
+    const newMail =
+      source.kind === "gmail" && prior?.kind === "gmail" && source.messageId !== prior.messageId;
+    if (newMail && source.at < prior.at) continue;
+    const repeated =
+      previous && !newMail && previous.title === item.title && previous.action === item.action;
     latest.set(item.topic, repeated ? { ...item, done: previous.done, at: previous.at } : item);
   }
   return [...latest.values()]

@@ -66,7 +66,9 @@ const SlackState = Schema.Struct({
   channelWindows: Schema.optionalKey(Schema.Array(ChannelWindow)),
   followed: Schema.optionalKey(SlackAlert.fields.topic),
   seen: Schema.Array(Schema.String),
-  alerts: Schema.Array(SlackAlert),
+  alerts: Schema.Array(
+    Schema.Struct({ ...SlackAlert.fields, reopenedAt: Schema.optionalKey(Schema.Number) }),
+  ),
   queue: Schema.optionalKey(Schema.Array(QueuedConversation)),
   reviews: Schema.optionalKey(Schema.Array(Review)),
 });

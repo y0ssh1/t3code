@@ -154,6 +154,7 @@ const fixture = Effect.fn("test.watches")(function* (comparison = false, drive?:
     reviewWait: Effect.void,
     latestId: "123456ab",
     threadReads: 0,
+    firstMailbox: new Array<{ id: string; labels: string[]; email_ts: string }>(),
   };
   const project = (): BotProject => ({
     title: "Release",
@@ -247,6 +248,7 @@ const fixture = Effect.fn("test.watches")(function* (comparison = false, drive?:
             };
             return {
               emails: [
+                ...(address === first ? inputs.firstMailbox.map((m) => ({ ...msg, ...m })) : []),
                 {
                   ...msg,
                   id: "11111111",
@@ -921,6 +923,60 @@ describe("Opt-in bot watches", () => {
       assert.equal((yield* read("watching")).pending, 1);
       assert.include(prompts[2]!, first);
       assert.notInclude(reads, unused);
+    }).pipe(Effect.provide(layer)),
+  );
+  it.effect("only a later sent reply closes a Gmail finding in the matching mailbox", () =>
+    Effect.gen(function* () {
+      const { watches, read, inputs, prompts } = yield* fixture();
+      yield* watches.change({ ...start, config: { ...config, limit: 0 } });
+      const { watchId } = yield* read("watching");
+      const ref = { botId: bot.id, watchId };
+      const review = Effect.gen(function* () {
+        yield* watches.change({ type: "review", ...ref });
+        return yield* read("watching");
+      });
+      const original = (yield* review).details!.alerts[0]!;
+      assert.equal((yield* review).pending, 2);
+      const next = Effect.gen(function* () {
+        yield* TestClock.adjust("1 minute");
+        const at = DateTime.formatIso(yield* DateTime.now);
+        return yield* read("watching", watches, (w) => w.details?.checkedAt === at);
+      });
+      inputs.firstMailbox = [
+        { id: "beef0001", labels: ["DRAFT"], email_ts: String(now + 10_000) },
+        { id: "beef0002", labels: ["SENT"], email_ts: String(now - 10_000) },
+      ];
+      assert.equal((yield* next).pending, 2);
+      inputs.firstMailbox = [{ id: "beef0003", labels: ["SENT"], email_ts: String(now + 70_000) }];
+      const closed = yield* next;
+      assert.equal(closed.pending, 1);
+      assert.deepEqual(
+        closed.details!.alerts.find((a) => a.done),
+        { ...original, done: true },
+      );
+      assert.lengthOf(prompts, 2);
+      yield* watches.change({
+        type: "resolve",
+        ...ref,
+        topic: original.topic,
+        version: original.version,
+        done: false,
+      });
+      assert.equal((yield* next).pending, 2);
+      inputs.firstMailbox = [
+        { id: "beef0005", labels: ["INBOX"], email_ts: String(now + 210_000) },
+        { id: "beef0004", labels: ["SENT"], email_ts: String(now + 200_000) },
+      ];
+      const updated = yield* next;
+      assert.equal(updated.pending, 1);
+      assert.equal(updated.details?.waiting, 1);
+      const reviewed = yield* review;
+      assert.equal(reviewed.pending, 2);
+      const fresh = reviewed.details!.alerts.find((a) => a.topic === original.topic);
+      assert.notEqual(fresh?.version, original.version);
+      assert.include(prompts[2]!, '"handled":true');
+      assert.equal((yield* next).pending, 2);
+      assert.lengthOf(prompts, 3);
     }).pipe(Effect.provide(layer)),
   );
   it.effect("keeps equal Gmail IDs in separate reviews and narrowed findings across restarts", () =>

@@ -43,7 +43,7 @@ export type Event =
         previousFollowUpId?: string;
       })[];
     }
-  | { type: "handled" | "reopened"; topic: string; version: string }
+  | { type: "handled" | "reopened"; topic: string; version: string; reason?: "sent" }
   | { type: "cancelled"; followUpId: string }
   | { type: "recordInputs"; enabled: boolean }
   | { type: "paused" | "resumed" };

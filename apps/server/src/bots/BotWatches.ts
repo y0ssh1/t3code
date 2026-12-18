@@ -360,6 +360,7 @@ export const make = Effect.fn("BotWatches.make")(function* () {
       Effect.gen(function* () {
         const blocked: string[] = [];
         const records: { event: MailHistory.Event; replay?: MailHistory.Replay | undefined }[] = [];
+        let answered: ReadonlySet<BotInsight> | undefined;
         const unavailableDocs = driveErrors.get(watch.watchId) ?? new Set<string>();
         driveErrors.set(watch.watchId, unavailableDocs);
         const save = Effect.fn("BotWatches.checkpoint")(function* (
@@ -387,11 +388,21 @@ export const make = Effect.fn("BotWatches.make")(function* () {
               recordInputs: latest.current.recordInputs,
             }),
             alerts: WatchState.mergeInsights(
-              retired?.size
-                ? latest.current.alerts.map((a) =>
-                    retired.has(a.topic) ? { ...a, done: true } : a,
-                  )
-                : latest.current.alerts,
+              latest.current.alerts.map((a) => {
+                // A manual change replaces the finding object while the scan is in flight.
+                if (answered?.has(a)) {
+                  records.push({
+                    event: {
+                      type: "handled",
+                      topic: a.topic,
+                      version: a.version,
+                      reason: "sent",
+                    },
+                  });
+                  return { ...a, done: true };
+                }
+                return retired?.has(a.topic) ? { ...a, done: true } : a;
+              }),
               updates,
             ),
           };
@@ -405,6 +416,7 @@ export const make = Effect.fn("BotWatches.make")(function* () {
               (m, i) =>
                 m.page ||
                 latest.current.mail[i]?.page ||
+                !Equal.equals(m.sentPage, latest.current.mail[i]?.sentPage) ||
                 !Equal.equals(m.queue, latest.current.mail[i]?.queue) ||
                 !Equal.equals(m.seen, latest.current.mail[i]?.seen),
             );
@@ -450,17 +462,16 @@ export const make = Effect.fn("BotWatches.make")(function* () {
         }
         const preview: MailChecks.Previews = previews.get(watch.watchId) ?? new Map();
         previews.set(watch.watchId, preview);
-        const {
-          mail,
-          unavailable: missing,
-          scans,
-        } = yield* MailChecks.collect(gmail, watch, now, preview);
+        const scan = yield* MailChecks.collect(gmail, watch, now, preview);
+        const { mail, unavailable: missing, scans } = scan;
+        answered = scan.answered;
         for (const event of scans) records.push({ event });
         blocked.push(...missing);
         if (blocked.length) yield* gmail.invalidate;
         const pass = {
           ...watch,
           mail,
+          alerts: watch.alerts.map((a) => (scan.answered.has(a) ? { ...a, done: true } : a)),
           checked: blocked.length === mail.length ? watch.checked : now,
         };
         const box = MailChecks.nextMailbox(pass, blocked, now, manual);
@@ -807,12 +818,21 @@ export const make = Effect.fn("BotWatches.make")(function* () {
           (item) => item.topic === input.topic && item.version === input.version,
         );
         if (!alert) return yield* stale();
+        const now = yield* nowMillis;
         const updated = {
           ...watch,
-          alerts: watch.alerts.map((a) => (a === alert ? { ...a, done: input.done } : a)),
+          alerts: watch.alerts.map((a) =>
+            a === alert
+              ? {
+                  ...a,
+                  done: input.done,
+                  ...(!input.done && watch.config.kind === "gmail" && { reopenedAt: now }),
+                }
+              : a,
+          ),
         };
         yield* persist(watchId, updated);
-        yield* history.write(watch, yield* nowMillis, {
+        yield* history.write(watch, now, {
           type: input.done ? "handled" : "reopened",
           topic: alert.topic,
           version: alert.version,

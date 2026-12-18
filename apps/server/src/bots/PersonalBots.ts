@@ -385,7 +385,9 @@ const make = Effect.gen(function* () {
             (a) => a.topic === input.topic && a.timestamp === input.timestamp,
           );
           if (!alert) return yield* new BotError({ reason: "missing" });
-          const alerts = state.alerts.map((a) => (a === alert ? { ...a, done: input.done } : a));
+          const alerts = state.alerts.map((a) =>
+            a === alert ? { ...a, done: input.done, ...(!input.done && { reopenedAt: now }) } : a,
+          );
           updated = {
             ...current,
             slackState: {

@@ -1,7 +1,6 @@
 import {
   slackTargets,
   type SlackSource,
-  type SlackAlert,
   type SlackWatchInput,
   type SlackWatchStatus,
 } from "@t3tools/contracts";
@@ -17,11 +16,15 @@ import * as SlackChecks from "./SlackChecks.ts";
 import * as FollowUps from "./FollowUps.ts";
 import { nextBatch, reviewPlan } from "./SlackReview.ts";
 
-export function mergeAlerts(current: readonly SlackAlert[], updates: readonly SlackAlert[]) {
+type Alerts = BotStore.SlackState["alerts"];
+export function mergeAlerts(current: Alerts, updates: Alerts) {
   const alerts = new Map(current.map((alert) => [alert.topic, alert]));
   for (const alert of updates) {
     const previous = alerts.get(alert.topic);
-    if (!previous || previous.timestamp < alert.timestamp) alerts.set(alert.topic, alert);
+    if (alert.done) {
+      if (previous?.timestamp === alert.timestamp && previous.reopenedAt === alert.reopenedAt)
+        alerts.set(alert.topic, { ...previous, done: true });
+    } else if (!previous || previous.timestamp < alert.timestamp) alerts.set(alert.topic, alert);
   }
   return [...alerts.values()]
     .sort((a, b) => Number(a.done) - Number(b.done) || b.timestamp.localeCompare(a.timestamp))
@@ -237,7 +240,12 @@ export const make = Effect.fn("SlackMonitor.make")(function* () {
     };
     const now = DateTime.toEpochMillis(yield* DateTime.now);
     const plan = reviewPlan(source.slackState, source.slack.reviewLimit, now);
-    if (!manual && plan.full && (plan.nextAt === undefined || plan.nextAt > now)) {
+    if (
+      !manual &&
+      plan.full &&
+      !source.slackState.alerts.some((a) => !a.done) &&
+      (plan.nextAt === undefined || plan.nextAt > now)
+    ) {
       yield* publish(source, "watching");
       return 60;
     }

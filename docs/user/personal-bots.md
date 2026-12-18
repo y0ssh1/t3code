@@ -2,7 +2,14 @@
 
 Open **Bots** from the sidebar or use **Open bots** in the command palette. Select the server that has your connections, then choose **New bot**. Give the bot a name and a purpose.
 
-Select a bot to see Slack and Gmail requests together under **Needs attention**, newest first. Open the source link to check the original. Choose the circle next to a request to mark it handled. To bring it back, choose **Handled → Reopen**.
+Select a bot to see Slack and Gmail requests together under **Needs attention**, newest first. Open the source link to check the original. While the watch is running, a request moves to **Handled** when the bot sees one of these actions.
+
+- In Slack, you react with an emoji on the linked message or reply in its thread after that message.
+- In Gmail, the watched mailbox sends a reply in the same conversation after the request. In a shared mailbox, a teammate’s sent reply counts too.
+
+Reading a message or saving a draft leaves the request open. These checks run even with **Manual only** and use no AI reviews. A new request in the same conversation can appear again.
+
+You can also choose the circle next to a request to mark it handled. Choose **Handled → Reopen** to bring it back. Earlier replies won’t close it again. Slack doesn’t report when you added a reaction, so a reopened post stays open until you reply again or mark it handled yourself.
 
 Choose **Start thread** to see what the agent will receive. Add an optional note, such as “Draft a reply for Friday’s meeting.” T3 quotes the finding and links to its sources below your note. Leave the note blank to ask for a review and suggested next steps. Confirm with **Start thread** or press Command+Enter on Mac or Ctrl+Enter on Windows and Linux.
 
@@ -142,7 +149,7 @@ Choose a model and an automatic review limit, then select **Start watching**. Us
 
 Choose **Edit sources** to add or remove channels. The bot keeps requests from channels you keep on the same connection. New channels start with new messages. Changing connections or switching between channels, mentions and direct messages clears the previous Slack queue and findings. **Stop watching Slack** clears the watch while keeping Gmail, board membership and existing T3 conversations.
 
-While the server is awake, the bot usually checks Slack about once a minute. It checks channels in small groups, so larger selections can take longer. If a channel becomes unavailable, the bot shows its name and retries while continuing to check the others. Searches use your Slack connection without running a model. The bot skips your own messages, bot posts, requests you already answered and simple acknowledgements. For pending mentions it checks one conversation per pass for replies that do not mention you again.
+While the server is awake, the bot usually checks Slack about once a minute. It checks channels in small groups, so larger selections can take longer. If a channel becomes unavailable, the bot shows its name and retries while continuing to check the others. Searches use your Slack connection without running a model. The bot skips your own messages, bot posts, requests you already answered or reacted to and simple acknowledgements. It also revisits one open conversation per pass to catch reactions and replies that didn’t appear in search. With several open requests, it can take a few passes for a reaction to show up in **Handled**.
 
 ### Control model usage
 
