@@ -11,7 +11,7 @@ Gmail replies in the original thread count automatically. In a different thread,
 
 For UNIIINC, T3 can confirm a reply from Gmail notifications alone. Keep both the company inbox and the team member’s inbox under active Gmail watches on the same server and Codex connection. Separate bots are fine. The member’s inbox must receive a copy of the original request and a later notification from the company named in the original greeting. T3 checks the UNIIINC conversation ID, sender, message and time, even when Gmail puts the notifications in separate threads. It compares these locally without passing mail between bots.
 
-If Gmail can’t confirm a reply, you can also let T3 check the chat. On the desktop running the Gmail watch, open **Bot details → Sign in to UNIIINC** and use the account that received the request. Opening a chat can mark it read in UNIIINC. Choose **Disconnect** to stop opening chats and clear that mailbox’s separate login. A proposal or another incoming message before the reply can leave a request open. For other services without a sent email, mark the notification handled yourself.
+If Gmail can’t confirm a reply, you can also let T3 check the chat. On the desktop running the Gmail watch, open **Bot details → Activity → Sign in to UNIIINC** and use the account that received the request. Opening a chat can mark it read in UNIIINC. Choose **Disconnect** to stop opening chats and clear that mailbox’s separate login. A proposal or another incoming message before the reply can leave a request open. For other services without a sent email, mark the notification handled yourself.
 
 Reading a message or saving a draft leaves the request open. These checks run even with **Manual only** and use no AI reviews. A new request in the same conversation can appear again.
 
@@ -21,18 +21,20 @@ Choose **Start thread** to see what the agent will receive. Add an optional note
 
 You can choose a GPT model on the watch’s Codex connection and change permissions before starting. New threads from findings default to **Full access** when available. **Open thread** returns to the conversation without sending the request again. If the finding changes, **Continue thread** sends the update to that conversation. Existing threads keep their model and permissions.
 
-**Bot details** contains watch settings, usage, review history, boards and recent conversations. Choose **Bot context** there to inspect the bot’s sources, workspace, purpose and memory. Automatic reviews and **Review now with AI** use each watch’s own model.
+Open **Bot details** to see the same settings you chose when creating the bot. Use **Add account** or **Add channel** to select more sources. Use the × next to an address or channel to remove it, then choose **Save changes**. **Cancel** leaves the settings as they were.
 
-**Ask bot** opens a separate thread with the bot’s context. Nothing runs until you send a message. For a one-time check, open **Bot details** and choose **Check mail once** or **Check project once**.
+**Activity** shows watch status, usage, review history, boards and recent conversations. Use **Actions** beside Gmail or Slack to pause, resume or run a review. Automatic reviews and **Review now with AI** use each watch’s own model.
+
+**Ask bot** opens a separate thread with the bot’s context. Nothing runs until you send a message. For a one-time check, open **Bot details → Activity** and choose **Check mail once** or **Check project once**.
 
 To keep the app in English and get reviews in Japanese, set `"botReviewLanguage": "ja"` in `<t3-home>/userdata/settings.json` on the server that runs the bots. This applies to new Gmail, Slack and project findings and follow-ups, including those from existing watches. It leaves previous findings, source text and public Slack replies unchanged. Remove the setting to use the language saved with each watch.
 
 ## Keep requests separate
 
-- For email, choose **Gmail accounts** and select the mailboxes you want to review together. If you use multiple local Codex connections, choose one first. The picker reads connected account names and addresses without opening mail or starting a model turn. You can also choose **Enter manually** and paste comma-separated addresses.
+- For email, choose **Add account** and select the mailboxes you want to review together. If you use multiple local Codex connections, choose one first. The picker reads connected account names and addresses without opening mail or starting a model turn. You can also choose **Enter manually** and paste comma-separated addresses.
 - **Check mail once** asks for new information and suggested follow-ups grouped by mailbox. Keep unrelated work in separate bots.
-- Under **Bot context**, save only the terms, preferences and criteria that apply to every request for this bot. T3 includes the current notes with each turn. It does not copy mail or replies into these notes. Keep secrets out of them.
-- Choose a separate folder or reuse a project's workspace. The folder and Gmail accounts stay fixed. You can join or leave [boards](#work-from-a-github-project) at any time.
+- Under **Bot memory**, save only the terms, preferences and criteria that apply to every request for this bot. T3 includes the current notes with each turn. It does not copy mail or replies into these notes. Keep secrets out of them.
+- Choose a separate folder or reuse a project's workspace. The workspace stays fixed after creation. You can join or leave [boards](#work-from-a-github-project) at any time.
 
 The selected addresses guide the model. It retains access to its connected tools, other accounts and any shared provider memory. A shared workspace also shares files. Check the sources shown above the composer before acting. Use separate provider credentials if access must be enforced.
 
@@ -40,19 +42,21 @@ Bot settings and thread references are saved on the selected server. Other clien
 
 ## Watch selected Gmail accounts
 
-Creating a bot leaves its inbox idle. Choose **Bot details → Watch Gmail**, check just the accounts to watch and select **Start watching**. This is separate from starting a thread or scheduling a check. Keep the Personal server running and connected. Use an existing local Codex connection with a current CLI and no global `AGENTS.md` or `AGENTS.override.md` in its Codex home.
+Creating a bot leaves its inbox idle. Choose **Bot details → Activity → Watch Gmail**, check just the accounts to watch and select **Start watching**. This is separate from starting a thread or scheduling a check. Keep the Personal server running and connected. Use an existing local Codex connection with a current CLI and no global `AGENTS.md` or `AGENTS.override.md` in its Codex home.
 
 - New mail is checked about once a minute without a model. T3 skips common verification codes, promotions, social updates and outgoing messages. Detection starts when you turn the watch on. The bot will not read another mailbox if the selected connection disappears.
 - Urgent requests take priority. Other mail waits about ten minutes to form a batch. Each review sends up to 12 short previews from **one** mailbox, the bot's purpose and notes, and any previous finding about the same conversation to the review model. The reviewer has no tools and cannot send mail or change read status.
-- The bot uses the mailbox address, available profile name and short From, To and Cc headers to work out who should respond. A copy of a request to someone else normally needs no action. A request addressed to you by name can still appear when you're on Cc. For shared inboxes or aliases, add the names and responsibilities you want the bot to recognize in **Bot context**.
+- The bot uses the mailbox address, available profile name and short From, To and Cc headers to work out who should respond. A copy of a request to someone else normally needs no action. A request addressed to you by name can still appear when you're on Cc. For shared inboxes or aliases, add the names and responsibilities you want the bot to recognize in **Bot memory**.
 - Choose **Manual only** or a shared budget of 6, 12 or 24 automatic attempts per bot in a rolling 24 hours. At most four run per hour. **Review now with AI** checks one waiting batch outside that budget. A full queue waits for space.
 - **Start thread** uses the mailbox that supplied the finding. **Mark handled** and **Reopen** affect only the finding.
 
-The server keeps pending message IDs and recent findings, including subjects and references. A pause clears waiting mail. Resuming starts from that point. **Stop watching** clears the watch and its findings while retaining your threads. Start again to choose a different set of sources. Archiving pauses this watch and restoring leaves it paused.
+Expand **Watched accounts** in **Bot details** to change which addresses an existing watch checks. Added accounts start with new messages when you save. Uncheck an address to keep it available to the bot without monitoring it. The watch keeps its review count, queued messages and history for the accounts you keep. Removing an address also removes its linked Drive access. Existing T3 conversations do not automatically gain the new mailboxes.
+
+The server keeps pending message IDs and recent findings, including subjects and references. A pause clears waiting mail. Resuming starts from that point. **Actions → Stop watching** or confirming removal of the last watched account clears the queue, findings and review history. Your mail and T3 threads remain. Archiving pauses this watch and restoring leaves it paused.
 
 ### Check what the bot reviewed
 
-In **Bots**, choose your Gmail bot, open **Bot details**, then choose **Review history** or **Waiting for review**. You can open up to 12 waiting messages in Gmail and see the last 20 batches, including manual checks, retries and messages that produced no suggestion. Choose **Refresh** to see a review that finished while the history was open. A missing suggestion only means the model returned no finding for that message. It does not explain why.
+In **Bots**, choose your Gmail bot, open **Bot details → Activity**, then choose **Review history** or **Waiting for review**. You can open up to 12 waiting messages in Gmail and see the last 20 batches, including manual checks, retries and messages that produced no suggestion. Choose **Refresh** to see a review that finished while the history was open. A missing suggestion only means the model returned no finding for that message. It does not explain why.
 
 The server keeps 90 days of local history for each watch, including message IDs, times, decisions and actions such as marking a finding handled. **Save inputs for backtesting** is on by default, including for existing Gmail watches. For each successful AI review, the server saves the prompt and structured response in a separate file. These can include senders and recipients, subjects, email and document excerpts, the bot's purpose and notes, and previous findings. Anyone with file access on that server may be able to read them.
 
@@ -64,7 +68,7 @@ For analysis, look in `<t3-home>/userdata/gmail-history/<watch-id>/` on the serv
 
 Connect Google Drive in the same Codex account you use for Gmail. For each additional mailbox, open **Google Drive → Connect another account** in Codex and sign in with the matching Google address. You can reuse these connections across bots. Personal does not need a separate Google OAuth app.
 
-Open **Bots → your bot → Bot details → Bot context** and choose **Edit** next to **Google Drive**. For a board bot without Gmail, open **Boards → Bots**, start a project watch with the mailboxes you want, then choose **Google Drive** on that watch. Choose **Refresh accounts** if you just added a connection.
+Open **Bots → your bot → Bot details → Context for new threads** and choose **Edit** next to **Google Drive**. For a board bot without Gmail, open **Boards → Bots**, start a project watch with the mailboxes you want, then choose **Google Drive** on that watch. Choose **Refresh accounts** if you just added a connection.
 
 Each inbox starts with Drive off. Pick **Gemini notes only** for Google meeting notifications or **All linked Docs** to include other Google Docs linked in messages. Choose **Save**. If a connection changes, select it again. The bot skips unavailable documents and never tries another account. These settings only control Personal’s linked document reader. Your existing Codex permissions stay the same.
 
@@ -76,7 +80,7 @@ The review model receives short excerpts, with decisions and next steps given pr
 
 On desktop or web, choose an automatic review limit for a Gmail, Slack or project watch. A review can flag something now, plan a follow-up or skip it. For example, if a supplier promises tracking details by 4 PM, the bot can wait until then to check the conversation. Waiting uses no model calls. The watch keeps looking for new information, so a new message or a changed project decision can prompt an earlier review.
 
-For Slack and Gmail, open **Bot details**. **Planned follow-ups** shows the local time, reason and source. **Cancel follow-up** removes that check and leaves the watch running. Only findings under **Needs attention** count toward the badge. The watch never starts a T3 thread or posts a reply. Choose **Start thread** to take it further.
+For Slack and Gmail, open **Bot details → Activity**. **Planned follow-ups** shows the local time, reason and source. **Cancel follow-up** removes that check and leaves the watch running. Only findings under **Needs attention** count toward the badge. The watch never starts a T3 thread or posts a reply. Choose **Start thread** to take it further.
 
 Before a follow-up, the server checks the source again. For Gmail this requires access to the latest message in the original thread. The connector may return its body, but only headers and a short preview go to the model. A newer message supersedes the old check. For Slack, an answer from you can clear the check without a model call. If you included T3 conversations, the watch needs a connected client with fresh excerpts.
 
@@ -119,7 +123,7 @@ To disconnect, remove the environment in the viewing app or revoke the client on
 
 ## Invite a bot to Slack
 
-On desktop or web, open **Bots**, select the server that will stay awake, select a bot and choose **Bot details → Add to Slack**. You need permission to operate tasks and manage providers on this server. Each bot gets a separate Slack app with its own name, tokens and conversation history. Use the same server from your other devices to manage that app.
+On desktop or web, open **Bots**, select the server that will stay awake, select a bot and choose **Bot details → Activity → Add to Slack**. You need permission to operate tasks and manage providers on this server. Each bot gets a separate Slack app with its own name, tokens and conversation history. Use the same server from your other devices to manage that app.
 
 ### Connect a workspace once
 
@@ -135,31 +139,31 @@ Choose the workspace and app name. Give the bot directions that everyone in the 
 
 Invite the new app to a channel and mention it. By default anyone can follow up in that thread. Slack grants access to messages in public and private channels the app joins. Only mentions and follow-ups in active threads go to the model. To require a mention every time and omit the channel history permissions, clear the checkbox before installation.
 
-Replies post automatically in the original Slack thread. The server uses Slack Socket Mode and runs the model only for incoming requests. Leave the server awake. Messages sent while it is offline may be missed. **Watch Slack** is a separate, read-only feature with its own review limits.
+Replies post automatically in the original Slack thread. The server uses Slack Socket Mode and runs the model only for incoming requests. Leave the server awake. Messages sent while it is offline may be missed. [Watching Slack](#watch-slack-for-requests) is a separate, read-only feature with its own review limits.
 
 ### Keep personal work separate
 
 Team replies use the instructions you entered for Slack and recent messages from that app’s thread. Personal bot notes, Gmail, project files and connected tools stay out of the reply. Choose an existing local Codex account with a current CLI. Global `AGENTS.md` or `AGENTS.override.md` files in its Codex home block team replies because the CLI can include their contents.
 
-Open **Bot details → Slack app → Recent Slack threads → Review privately** to take a conversation into T3. This copies recent messages into an ordinary T3 thread for that bot, visible to clients with access to the server’s threads. Opening the same conversation again reuses the active thread. Private work never posts back automatically.
+Open **Bot details → Activity → Slack app → Recent Slack threads → Review privately** to take a conversation into T3. This copies recent messages into an ordinary T3 thread for that bot, visible to clients with access to the server’s threads. Opening the same conversation again reuses the active thread. Private work never posts back automatically.
 
 **Pause** stops replies until you choose **Resume**. Archiving also stops the app. **Disconnect** removes the bot’s credentials and recent Slack history from this server. Existing T3 threads and Slack messages remain. To revoke access in Slack, open **App settings** and uninstall the app there.
 
 ## Watch Slack for requests
 
-On desktop or web, open **Bots**, select the bot that should review requests and choose **Bot details → Watch Slack**. You can use the same bot for Gmail and a project. Use a local Codex installation with Slack connected. Under **Watch for**, choose mentions, direct messages or **Channels**. This watch reads Slack. Use [Add to Slack](#invite-a-bot-to-slack) if you want the bot to reply in a workspace.
+On desktop or web, open **Bots → your bot → Bot details**. Next to **Slack**, choose **Channels**, **Mentions of me** or **Direct messages**. Use a local Codex installation with Slack connected. This watch reads Slack. Use [Add to Slack](#invite-a-bot-to-slack) if you want the bot to reply in a workspace.
 
-For a channel watch, choose **Choose channels**, search by name or ID, and check each channel you want to include. A lock marks a private channel. Select **Done** to see your selection. You can also use **Enter manually** to paste channel links or IDs separated by commas or line breaks. Duplicate links to the same channel count once.
+For channels, choose **Add channel**, search by name or ID and check each channel you want. A lock marks a private channel. Select **Done** to see your selection. You can also use **Enter manually** to paste channel links or IDs separated by commas or line breaks. Duplicate links to the same channel count once.
 
-Choose a model and an automatic review limit, then select **Start watching**. Use **Bot context** to describe what matters and what to ignore. The bot can flag requests even if nobody mentions you. All selected channels share one review limit.
+Expand **Review settings** to choose a model and a review limit. Describe what matters and what to ignore in **Purpose** and **Bot memory**. Saving starts the watch. The bot can flag requests even if nobody mentions you. All selected channels share one review limit.
 
-Choose **Edit sources** to add or remove channels. The bot keeps requests from channels you keep on the same connection. New channels start with new messages. Changing connections or switching between channels, mentions and direct messages clears the previous Slack queue and findings. **Stop watching Slack** clears the watch while keeping Gmail, board membership and existing T3 conversations.
+You can add or remove channels in the same form. The bot keeps requests from channels you keep on the same connection. New channels start with new messages. Changing connections or switching between channels, mentions and direct messages clears the previous Slack queue and findings. Choose **Off** or remove all channels and save to stop watching Slack. Gmail, board membership and existing T3 conversations stay in place.
 
 While the server is awake, the bot usually checks Slack about once a minute. It checks channels in small groups, so larger selections can take longer. If a channel becomes unavailable, the bot shows its name and retries while continuing to check the others. Searches use your Slack connection without running a model. The bot skips your own messages, bot posts, requests you already answered or reacted to and simple acknowledgements. It also revisits one open conversation per pass to catch reactions and replies that didn’t appear in search. With several open requests, it can take a few passes for a reaction to show up in **Handled**.
 
 ### Control model usage
 
-- **Automatic AI reviews** sets a limit per bot of 6, 12 or 24 attempts in a rolling 24 hours. The **Watch Slack** form defaults to 12. At most four automatic reviews run in any hour. Failed attempts count. Pausing, changing limits and restarting leave the count intact.
+- **Automatic AI reviews** sets a limit per bot of 6, 12 or 24 attempts in a rolling 24 hours. The default is 12. At most four automatic reviews run in any hour. Failed attempts count. Pausing, changing limits and restarting leave the count intact.
 - DMs, mentions, replies to open mentions and messages with common urgency cues take priority. Priority reviews wait at least five minutes after the last review. Other messages are grouped for about 15 minutes. Each batch covers up to 16 conversations from the same bot.
 - Choose **Manual only** to collect messages without running the model in the background. Expand **Waiting for review** to open the next batch’s Slack links directly. **Review now with AI** runs one batch outside the automatic limit. Even a manual review skips the model if nothing needs review.
 - The bot keeps references to waiting posts on your server. It checks the original conversation again before reviewing a deferred post, so you can answer it yourself. The model receives excerpts, related replies, your bot’s purpose and notes, and any previous suggestion. The token count sums input (including cached input) and output reported by Codex for this bot’s automatic and manual reviews over the past 24 hours. Separate investigations have their own usage.
@@ -208,4 +212,4 @@ In a Gmail or GitHub thread, choose **Schedule a check**, review the prompt and 
 
 For an issue, scheduled checks run on the first check, after a failed check, after updates, and once a day from the day before Target according to the server clock. Closed issues are skipped. For a project-only bot, checks summarize matching open issues in the project thread. Mail checks use the frequency you select. Review suggestions in the thread before taking action.
 
-Choose **Bot details → Bot context → Archive bot** to remove it from the list and skip its scheduled checks. Restore it from **Archived bots** to use it again. Existing conversations keep their original source.
+Choose **Bot details → Activity → Archive bot** to remove it from the list and skip its scheduled checks. Restore it from **Archived bots** to use it again. Existing conversations keep their original source.

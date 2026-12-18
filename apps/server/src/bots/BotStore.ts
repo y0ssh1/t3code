@@ -90,6 +90,7 @@ const Binding = Schema.Struct({
   insightTopic: Schema.optionalKey(BotInsight.fields.topic),
   insightVersion: Schema.optionalKey(BotInsight.fields.version),
   mailbox: Schema.optionalKey(BotGmailAddress),
+  gmailScope: Schema.optionalKey(Schema.Array(BotGmailAddress)),
   slackAppTopic: Schema.optionalKey(SlackAppTopic),
   slackTopic: Schema.optionalKey(SlackAlert.fields.topic),
   slackTimestamp: Schema.optionalKey(SlackAlert.fields.timestamp),
@@ -108,6 +109,7 @@ const decode = Schema.decodeUnknownEffect(Schema.fromJsonString(Registry));
 const encode = Schema.encodeEffect(Schema.fromJsonString(Registry, { space: 2 }));
 export type Profile = typeof Profile.Type;
 export type Binding = typeof Binding.Type;
+export type Registry = typeof Registry.Type;
 
 // Only the reviewer sees the override. The saved Slack source participates in scope revisions.
 export const makeReviewConfig = Effect.fn("BotStore.makeReviewConfig")(function* () {
@@ -137,7 +139,7 @@ export function joinLegacyBoard(
 }
 
 // An explicit (even empty) list wins. Rebuilding on every load would silently rejoin removed bots.
-function withBoards(data: typeof Registry.Type) {
+function withBoards(data: Registry) {
   return {
     ...data,
     boards: data.boards ?? data.profiles.reduce<readonly ProjectBoard[]>(joinLegacyBoard, []),
@@ -163,23 +165,69 @@ function directoryOf(data: ReturnType<typeof withBoards>): BoardDirectory {
   };
 }
 
+function slackScope(slack: Profile["slack"]) {
+  if (!slack) return undefined;
+  const { reviewLimit: _limit, ...source } = slack;
+  return source;
+}
+
+export function slackSourceChanged(before: Profile["slack"], after: Profile["slack"]) {
+  return !Equal.equals(slackScope(before), slackScope(after));
+}
+
 export function scopeRevision(
   { id, gmail, gmailLinkId, githubProject, workspaceRoot, slack, slackState }: Profile,
   includeSlack = false,
 ) {
-  const { reviewLimit: _limit, ...source } = slack ?? {};
   return canonicalJsonDigest({
     id,
     gmail,
     gmailLinkId,
     githubProject,
     workspaceRoot,
-    ...(includeSlack && slack ? { slack: source, identity: slackState?.identity } : {}),
+    ...(includeSlack && slack ? { slack: slackScope(slack), identity: slackState?.identity } : {}),
   });
 }
 
 export function isLegacySlack(bot: Profile) {
   return !!bot.slack && !bot.gmail && !bot.githubProject && !bot.workspaceRoot;
+}
+
+export function threadGmail(gmail: Profile["gmail"], thread: Binding | undefined) {
+  if (thread?.mailbox) return thread.mailbox;
+  if (!thread?.gmailScope) return gmail;
+  const allowed = botGmailAddresses(gmail);
+  const [first, ...rest] = thread.gmailScope.filter((address) => allowed.includes(address));
+  if (!first) return undefined;
+  if (typeof gmail === "string") return gmail;
+  return { ...gmail, accounts: [first, ...rest] as const };
+}
+
+export function rebindThreads(threads: Registry["threads"], before: Profile, after: Profile) {
+  const previous = scopeRevision(before);
+  const base = scopeRevision(after);
+  const previousSlack = scopeRevision(before, true);
+  const slack = scopeRevision(after, true);
+  if (base === previous && slack === previousSlack) return threads;
+  const retainedTopics = new Set(after.slackState?.alerts.map((alert) => alert.topic));
+  const accounts = botGmailAddresses(after.gmail);
+  return threads.map((thread) => {
+    if (thread.botId !== before.id) return thread;
+    if (thread.slackTopic) {
+      return thread.revision === previousSlack && retainedTopics.has(thread.slackTopic)
+        ? { ...thread, revision: slack }
+        : thread;
+    }
+    if (base === previous || thread.revision !== previous) return thread;
+    if (thread.mailbox && !accounts.includes(thread.mailbox)) return thread;
+    if (thread.mailbox || (thread.issueUrl && (thread.boardId || thread.insightTopic)))
+      return { ...thread, revision: base };
+    // An existing conversation must never gain access to newly added mailboxes.
+    const gmailScope = (thread.gmailScope ?? botGmailAddresses(before.gmail)).filter((address) =>
+      accounts.includes(address),
+    );
+    return { ...thread, revision: base, gmailScope };
+  });
 }
 
 export const makeReader = Effect.fn("BotStore.makeReader")(function* () {
@@ -250,6 +298,7 @@ export const makeReader = Effect.fn("BotStore.makeReader")(function* () {
       thread.projectId !== projectId ||
       (instanceId &&
         !thread.slackTopic &&
+        thread.gmailScope?.length !== 0 &&
         typeof profile.gmail === "object" &&
         profile.gmail.instanceId &&
         profile.gmail.instanceId !== instanceId) ||
@@ -289,8 +338,10 @@ export const makeReader = Effect.fn("BotStore.makeReader")(function* () {
       const scoped: Profile = project;
       return { profile: scoped, thread };
     }
+    const { gmail: _gmail, ...rest } = scopedProfile;
+    const gmail = threadGmail(scopedProfile.gmail, thread);
     return {
-      profile: scopedProfile,
+      profile: { ...rest, ...(gmail && { gmail }) },
       thread,
       detachedProject: !!profile.githubProject && !scopedProfile.githubProject,
     };
@@ -309,7 +360,7 @@ export const makeWriter = Effect.fn("BotStore.makeWriter")(function* () {
     ),
     Stream.changesWith((left, right) => Equal.equals(left, right)),
   );
-  const save = Effect.fn("BotStore.save")((data: typeof Registry.Type) =>
+  const save = Effect.fn("BotStore.save")((data: Registry) =>
     encode(data).pipe(
       Effect.flatMap((contents) =>
         writeFileStringAtomically({

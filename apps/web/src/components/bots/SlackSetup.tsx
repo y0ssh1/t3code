@@ -38,30 +38,20 @@ import {
 
 const validChannels = Schema.is(SlackChannelIds);
 
-export function SlackSetup({
-  bot,
-  environmentId,
-  supportsChannels,
-  busy,
-  onSave,
-  onClose,
-}: {
-  bot: BotProfile | null;
-  environmentId: EnvironmentId;
-  supportsChannels: boolean;
-  busy: boolean;
-  onSave: (input: typeof BotChange.Type) => Promise<string | undefined>;
-  onClose: () => void;
-}) {
+export function useSlackSource(
+  bot: BotProfile | null,
+  environmentId: EnvironmentId,
+  busy: boolean,
+  supportsChannels: boolean,
+  inline: boolean,
+) {
   const gt = useGT();
   const locale = useLocale();
-  const [error, setError] = useState<string>();
   const previous = bot?.slack;
-  const [removing, setRemoving] = useState(false);
   const [kind, setKind] = useState(
     previous?.target === "direct" || previous?.target === "mentions"
       ? previous.target
-      : bot
+      : inline || bot
         ? "channel"
         : "mentions",
   );
@@ -89,16 +79,19 @@ export function SlackSetup({
   const legacyChannel = typeof channels === "string" ? channels : "";
   function setChannels(value: SlackChannelDraft) {
     if (model) setDraft({ instanceId: model.instanceId, value });
-    setError(undefined);
   }
-  const [name, setName] = useState("");
-  const [purpose, setPurpose] = useState("");
   const [reviewLimit, setReviewLimit] = useState<SlackReviewLimit>(
     previous?.reviewLimit ?? DEFAULT_SLACK_REVIEW_LIMIT,
   );
   const ids = supportsChannels ? channelIds(channels) : [channelId(legacyChannel)];
   const source =
-    kind !== "channel" ? { target: kind } : validChannels(ids) ? slackSelection(ids) : null;
+    kind === "off"
+      ? null
+      : kind !== "channel"
+        ? { target: kind }
+        : validChannels(ids)
+          ? slackSelection(ids)
+          : null;
   const valid = !!model && !!source;
   const previousTargets = previous ? slackTargets(previous) : [];
   const changed =
@@ -108,6 +101,7 @@ export function SlackSetup({
         kind === "channel" ? !ids.includes(target) : target !== kind,
       ));
   const choices = [
+    ...(inline && previous ? [{ value: "off", label: gt`Off` }] : []),
     { value: "mentions", label: gt`Mentions of me` },
     { value: "direct", label: gt`Direct messages` },
     { value: "channel", label: supportsChannels ? gt`Channels` : gt`One channel` },
@@ -119,6 +113,123 @@ export function SlackSetup({
     kind === "channel" && source && first
       ? `Slack · ${first.slice(0, 72 - suffix.length)}${suffix}`
       : `Slack · ${title}`;
+
+  const selector = (
+    <Select
+      disabled={busy}
+      value={kind}
+      onValueChange={(value) => {
+        if (value) setKind(value);
+      }}
+    >
+      <SelectTrigger
+        id="slack-source"
+        aria-label={gt`Watch for`}
+        size={inline ? "xs" : "default"}
+        variant={inline ? "ghost" : "default"}
+      >
+        <SelectValue>{title}</SelectValue>
+      </SelectTrigger>
+      <SelectPopup>
+        {choices.map(({ value, label }) => (
+          <SelectItem key={value} value={value}>
+            {label}
+          </SelectItem>
+        ))}
+      </SelectPopup>
+    </Select>
+  );
+  const fields = (
+    <>
+      {kind === "channel" &&
+        model &&
+        (supportsChannels ? (
+          <SlackChannelPicker
+            showLabel={!inline}
+            key={model.instanceId}
+            environmentId={environmentId}
+            instanceId={model.instanceId}
+            value={channels}
+            onChange={setChannels}
+            disabled={busy}
+          />
+        ) : (
+          <label className="grid gap-1.5">
+            <T>Slack channel link or ID</T>
+            <Input
+              value={legacyChannel}
+              maxLength={500}
+              onChange={(e) => setChannels(e.target.value)}
+              placeholder="https://example.slack.com/archives/C0123456789"
+              aria-invalid={!!legacyChannel.trim() && !source}
+            />
+          </label>
+        ))}
+    </>
+  );
+  const slack =
+    source && model
+      ? {
+          ...source,
+          locale: previous?.locale ?? locale,
+          modelSelection: model,
+          ...(reviewLimit !== DEFAULT_SLACK_REVIEW_LIMIT ||
+          previous?.reviewLimit !== undefined ||
+          !previous
+            ? { reviewLimit }
+            : {}),
+        }
+      : undefined;
+  return {
+    slack,
+    model,
+    picker,
+    kind,
+    valid,
+    changed,
+    fallback,
+    selector,
+    fields,
+    reviewLimit,
+    setReviewLimit,
+    empty: kind === "off" || (kind === "channel" && !ids.length),
+  };
+}
+
+export function SlackSetup({
+  bot,
+  environmentId,
+  supportsChannels,
+  busy,
+  onSave,
+  onClose,
+}: {
+  bot: BotProfile | null;
+  environmentId: EnvironmentId;
+  supportsChannels: boolean;
+  busy: boolean;
+  onSave: (input: typeof BotChange.Type) => Promise<string | undefined>;
+  onClose: () => void;
+}) {
+  const gt = useGT();
+  const [error, setError] = useState<string>();
+  const previous = bot?.slack;
+  const [removing, setRemoving] = useState(false);
+  const [name, setName] = useState("");
+  const [purpose, setPurpose] = useState("");
+  const {
+    model,
+    slack,
+    valid,
+    picker,
+    changed,
+    selector,
+    fields,
+    kind,
+    fallback,
+    reviewLimit,
+    setReviewLimit,
+  } = useSlackSource(bot, environmentId, busy, supportsChannels, false);
   return (
     <Dialog
       open
@@ -152,47 +263,9 @@ export function SlackSetup({
                   <label htmlFor="slack-source">
                     <T>Watch for</T>
                   </label>
-                  <Select
-                    value={kind}
-                    onValueChange={(value) => {
-                      if (value) setKind(value);
-                    }}
-                  >
-                    <SelectTrigger id="slack-source">
-                      <SelectValue>{title}</SelectValue>
-                    </SelectTrigger>
-                    <SelectPopup>
-                      {choices.map(({ value, label }) => (
-                        <SelectItem key={value} value={value}>
-                          {label}
-                        </SelectItem>
-                      ))}
-                    </SelectPopup>
-                  </Select>
+                  {selector}
                 </div>
-                {kind === "channel" &&
-                  model &&
-                  (supportsChannels ? (
-                    <SlackChannelPicker
-                      key={model.instanceId}
-                      environmentId={environmentId}
-                      instanceId={model.instanceId}
-                      value={channels}
-                      onChange={setChannels}
-                      disabled={busy}
-                    />
-                  ) : (
-                    <label className="grid gap-1.5">
-                      <T>Slack channel link or ID</T>
-                      <Input
-                        value={legacyChannel}
-                        maxLength={500}
-                        onChange={(e) => setChannels(e.target.value)}
-                        placeholder="https://example.slack.com/archives/C0123456789"
-                        aria-invalid={!!legacyChannel.trim() && !source}
-                      />
-                    </label>
-                  ))}
+                {fields}
                 {!bot && (
                   <>
                     <label className="grid gap-1.5">
@@ -229,7 +302,7 @@ export function SlackSetup({
                 <ReviewLimitSelect value={reviewLimit} disabled={busy} onChange={setReviewLimit} />
                 {reviewLimit > 0 && <FollowUpHint />}
                 <p className="text-xs leading-relaxed text-muted-foreground">
-                  {kind === "channel" && ids.length > 1 ? (
+                  {kind === "channel" && slack?.additionalChannels ? (
                     <T>
                       Channels are checked in rotation without AI and share one review limit.
                       Reviews send excerpts to the selected model. This watch never posts to Slack.
@@ -303,9 +376,8 @@ export function SlackSetup({
               size="sm"
               disabled={busy || !valid}
               onClick={() => {
-                if (!source || !model) return;
+                if (!slack) return;
                 setError(undefined);
-                const slack = { ...source, locale, modelSelection: model, reviewLimit };
                 void onSave(
                   bot
                     ? {

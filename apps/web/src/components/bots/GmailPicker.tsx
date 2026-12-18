@@ -1,14 +1,19 @@
-import { type BotSources, type EnvironmentId, type ProviderInstanceId } from "@t3tools/contracts";
+import {
+  botGmailAddresses,
+  type BotSources,
+  type EnvironmentId,
+  type ProviderInstanceId,
+} from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
-import { ChevronDownIcon, MailIcon, RefreshCwIcon } from "lucide-react";
-import { useState } from "react";
+import { MailIcon, RefreshCwIcon } from "lucide-react";
+import { useState, type ReactNode } from "react";
 
 import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { Input } from "../ui/input";
-import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { SourcePicker } from "./SourcePicker";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 
 type Selection = { accounts: readonly string[]; instanceId?: ProviderInstanceId };
@@ -36,78 +41,83 @@ export function GmailPicker({
   value,
   onChange,
   invalid,
+  disabled = false,
+  pinned,
+  status,
 }: {
   environmentId: EnvironmentId;
   value: GmailDraft;
   onChange: (next: GmailDraft) => void;
   invalid: boolean;
+  disabled?: boolean;
+  pinned?: ProviderInstanceId | undefined;
+  status?: ReactNode;
 }) {
   const gt = useGT();
-  const [open, setOpen] = useState(false);
   const manual = typeof value === "string";
-  const selected = manual ? [] : value.accounts;
+  const [manualInstance, setManualInstance] = useState(pinned);
   return (
-    <div className="grid min-w-0 gap-1.5">
-      <div className="flex items-center justify-between gap-2">
-        <label htmlFor="bot-gmail">
-          <T>Gmail accounts</T>
-        </label>
+    <div className="flex min-w-0 flex-wrap items-center gap-2">
+      <label className="flex items-center gap-2 font-medium" htmlFor="bot-gmail">
+        <MailIcon className="size-4 text-muted-foreground" />
+        <T>Gmail accounts</T>
+      </label>
+      {status}
+      {manual && (
         <Button
           size="xs"
           variant="ghost"
+          disabled={disabled || invalid}
           onClick={() => {
-            setOpen(false);
-            onChange(manual ? { accounts: [] } : selected.join(", "));
+            const instanceId = pinned ?? manualInstance;
+            onChange({
+              ...(instanceId && { instanceId }),
+              accounts: botGmailAddresses(gmailSource(value)),
+            });
           }}
         >
-          {manual ? gt`Choose connected accounts` : gt`Enter manually`}
+          <T>Choose connected accounts</T>
         </Button>
-      </div>
+      )}
       {manual ? (
         <Input
           id="bot-gmail"
+          className="basis-full"
           value={value}
           type="email"
           multiple
+          disabled={disabled}
           aria-invalid={invalid}
           placeholder={gt`Enter addresses separated by commas`}
           onChange={(event) => onChange(event.target.value)}
         />
       ) : (
-        <Popover open={open} onOpenChange={setOpen}>
-          <PopoverTrigger render={<Button variant="outline" id="bot-gmail" />}>
-            <MailIcon />
-            <span className="min-w-0 flex-1 truncate text-left">
-              {selected[0] ?? gt`Choose accounts`}
-            </span>
-            {selected.length > 1 && <span>+{selected.length - 1}</span>}
-            <ChevronDownIcon />
-          </PopoverTrigger>
-          <PopoverPopup
-            padding="compact"
-            align="start"
-            className="w-(--anchor-width)"
-            aria-label={gt`Gmail accounts`}
-          >
-            <ConnectedAccounts environmentId={environmentId} value={value} onChange={onChange} />
-            <div className="flex justify-end gap-1 border-t pt-2">
-              <Button
-                variant="ghost"
-                size="xs"
-                disabled={!selected.length}
-                onClick={() => onChange({ ...value, accounts: [] })}
-              >
-                <T>Clear</T>
-              </Button>
-              <Button size="xs" onClick={() => setOpen(false)}>
-                <T>Done</T>
-              </Button>
-            </div>
-          </PopoverPopup>
-        </Popover>
-      )}
-      {selected.length > 1 && (
-        <p className="text-xs wrap-anywhere text-muted-foreground">{selected.join(" · ")}</p>
+        <SourcePicker
+          id="bot-gmail"
+          label={gt`Gmail accounts`}
+          addLabel={gt`Add account`}
+          selected={value.accounts.map((email) => ({ id: email, label: email }))}
+          disabled={disabled}
+          value={value}
+          onChange={onChange}
+          clear={(draft) => ({ ...draft, accounts: [] })}
+          onManual={(draft) => {
+            setManualInstance(draft.instanceId);
+            onChange(draft.accounts.join(", "));
+          }}
+          onRemove={(id) =>
+            onChange({ ...value, accounts: value.accounts.filter((a) => a !== id) })
+          }
+        >
+          {(draft, select) => (
+            <ConnectedAccounts
+              environmentId={environmentId}
+              value={draft}
+              onChange={select}
+              pinned={pinned}
+            />
+          )}
+        </SourcePicker>
       )}
       {invalid && (
         <p role="alert" className="text-xs text-destructive">
@@ -122,9 +132,11 @@ function ConnectedAccounts({
   environmentId,
   value,
   onChange,
+  pinned,
 }: {
   environmentId: EnvironmentId;
   value: Selection;
+  pinned: ProviderInstanceId | undefined;
   onChange: (next: Selection) => void;
 }) {
   const gt = useGT();
@@ -153,14 +165,14 @@ function ConnectedAccounts({
           <RefreshCwIcon />
         </Button>
       </div>
-      {data && data.instances.length > 1 && (
+      {data && !pinned && data.instances.length > 1 && (
         <Select
           value={instanceId ?? ""}
           onValueChange={(next) => {
             const chosen = data.instances.find((entry) => entry.instanceId === next);
             if (chosen && chosen.instanceId !== instanceId) {
               setInstanceId(chosen.instanceId);
-              onChange({ instanceId: chosen.instanceId, accounts: [] });
+              onChange({ instanceId: chosen.instanceId, accounts: instanceId ? [] : selected });
             }
           }}
         >
@@ -195,14 +207,14 @@ function ConnectedAccounts({
               className="flex cursor-pointer items-center gap-3 rounded-md px-2 py-1.5 hover:bg-accent"
             >
               <Checkbox
-                checked={selected.includes(email)}
+                checked={selected.some((a) => a.toLowerCase() === email.toLowerCase())}
                 onCheckedChange={(checked) => {
                   if (!data.instanceId) return;
                   onChange({
                     instanceId: data.instanceId,
                     accounts: checked
                       ? [...selected, email]
-                      : selected.filter((address) => address !== email),
+                      : selected.filter((address) => address.toLowerCase() !== email.toLowerCase()),
                   });
                 }}
               />

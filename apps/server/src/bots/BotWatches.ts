@@ -4,6 +4,7 @@ import {
   botIssueUrl,
   botGmailAddresses,
   type BotDrive,
+  type BotEdit,
   type BotDocument,
   type BotDriveInput,
   type ProjectId,
@@ -318,7 +319,13 @@ export const make = Effect.fn("BotWatches.make")(function* () {
   });
   const active = Effect.fn("BotWatches.active")(function* (watch: Watch) {
     const current = watches.get(watch.watchId);
-    if (current?.watchId !== watch.watchId || current.paused || current.since !== watch.since)
+    if (
+      current?.watchId !== watch.watchId ||
+      current.paused ||
+      current.since !== watch.since ||
+      current.scope !== watch.scope ||
+      !Equal.equals(current.config, watch.config)
+    )
       return yield* stale();
     const profile = yield* profileFor(watch.botId, watch.config);
     if (
@@ -651,6 +658,7 @@ export const make = Effect.fn("BotWatches.make")(function* () {
   const mailHistory = Effect.fn("BotWatches.mailHistory")(function* ({
     botId,
     watchId,
+    accounts,
   }: typeof BotMailHistoryInput.Type) {
     const watch = watches.get(watchId);
     if (watch?.botId !== botId || watch.config.kind !== "gmail") return yield* invalid();
@@ -659,7 +667,12 @@ export const make = Effect.fn("BotWatches.make")(function* () {
     const profile = yield* profileFor(botId);
     if (watch.scope !== watchScope(profile, watch.config)) return yield* invalid();
     const current = watches.get(watchId);
-    if (!current) return yield* stale();
+    if (
+      !current ||
+      !Equal.equals(current.config.accounts, watch.config.accounts) ||
+      (accounts && !Equal.equals(accounts, current.config.accounts))
+    )
+      return yield* stale();
     const queue = current.mail.flatMap((box, mailbox) =>
       box.queue
         .filter((entry) => !entry.recheck || entry.recheck.at <= now)
@@ -672,6 +685,114 @@ export const make = Effect.fn("BotWatches.make")(function* () {
       .map(({ mailbox, entry }) => ({ mailbox, messageId: entry.id, receivedAt: entry.at }));
     return { waiting, waitingCount: queue.length, reviews };
   });
+
+  const prepareMailEdit = Effect.fn("BotWatches.prepareMailEdit")(function* (input: BotEdit) {
+    const edit = input.watch;
+    if (!edit?.accounts) return [];
+    const watch = watches.get(edit.watchId);
+    if (
+      watch?.botId !== input.botId ||
+      watch.config.kind !== "gmail" ||
+      !Equal.equals(edit.previous, watch.config.accounts)
+    )
+      return yield* stale();
+    const added = edit.accounts.filter((address) => !edit.previous.includes(address));
+    if (!added.length) return [];
+    return yield* withMail(watch.config.modelSelection.instanceId, true, (mail) =>
+      Effect.forEach(added, (address) => {
+        const reader = mail.mailbox(address);
+        return reader
+          ? Effect.succeed({ address, identity: reader.identity })
+          : Effect.fail(new BotError({ reason: "gmail" }));
+      }),
+    );
+  });
+
+  // Called under BotRegistry.write, after any provider lookups have finished.
+  const saveMailEdit = Effect.fn("BotWatches.saveMailEdit")(function* (
+    before: BotStore.Profile,
+    after: BotStore.Profile,
+    edit: BotEdit["watch"],
+    added: Effect.Success<ReturnType<typeof prepareMailEdit>>,
+    original: BotStore.Registry,
+    next: BotStore.Registry,
+  ) {
+    if (unavailable) return yield* stale();
+    const all = [...watches.values()];
+    const current = all.find((w) => w.botId === before.id && w.config.kind === "gmail");
+    if (
+      current?.watchId !== edit?.watchId ||
+      (current && !Equal.equals(current.config.accounts, edit?.previous))
+    )
+      return yield* stale();
+    const now = yield* nowMillis;
+    const changes = new Map<string, Watch | undefined>();
+    for (const watch of all) {
+      if (watch.botId !== before.id) continue;
+      const { config, watchId } = watch;
+      if (config.kind === "project") {
+        // Only carry forward project approvals whose original sources are still available.
+        if (
+          watch.scope !== watchScope(before, config) ||
+          !MailChecks.allowedAccounts(after, config) ||
+          (before.gmail && !after.gmail && config.accounts.length) ||
+          (!before.gmail && after.gmail && watch.drive) ||
+          (config.includeSlack && BotStore.slackSourceChanged(before.slack, after.slack))
+        )
+          continue;
+        changes.set(watchId, { ...watch, scope: watchScope(after, config) });
+        continue;
+      }
+      if (!edit) return yield* stale();
+      if (!edit.accounts) {
+        changes.set(watchId, undefined);
+        continue;
+      }
+      const updated = { ...config, accounts: edit.accounts };
+      if (watch.scope !== watchScope(before, config) || !MailChecks.allowedAccounts(after, updated))
+        return yield* invalid();
+      const mail: WatchState.Mailbox[] = [];
+      for (const address of updated.accounts) {
+        const retained = watch.mail.find((box) => box.address === address);
+        const linked = added.find((box) => box.address === address);
+        if (retained) mail.push(retained);
+        else if (linked) mail.push({ ...linked, since: now, through: now, seen: [], queue: [] });
+        else return yield* stale();
+      }
+      changes.set(watchId, {
+        ...WatchState.editMailboxes(watch, updated, mail),
+        scope: watchScope(after, updated),
+      });
+    }
+    yield* store.save(next);
+    if (!changes.size) return yield* configure(after);
+    const saved = all.flatMap((watch) =>
+      changes.has(watch.watchId) ? (changes.get(watch.watchId) ?? []) : watch,
+    );
+    yield* disk.save(saved).pipe(Effect.tapError(() => store.save(original)));
+    for (const [id, watch] of changes) {
+      yield* FiberMap.remove(workers, id);
+      yield* persist(id, watch, false);
+      previews.delete(id);
+      lastErrors.delete(id);
+      if (watch) savedAt.set(id, watch.checked);
+    }
+    if (current) {
+      const kept = changes.get(current.watchId);
+      for (const address of current.uniiinc ?? []) {
+        if (!kept?.uniiinc?.includes(address))
+          yield* chats.change(current, address, false).pipe(Effect.ignore);
+      }
+      chats.clear(current);
+      if (!kept) {
+        yield* SubscriptionRef.update(state, (all) =>
+          all.filter((s) => s.watchId !== current.watchId),
+        );
+        yield* history.clear(current.watchId);
+      }
+    }
+    yield* configure(after);
+  }, Effect.uninterruptible);
 
   const change = Effect.fn("BotWatches.change")(function* (input: BotWatchCommand) {
     const { botId } = input;
@@ -895,6 +1016,8 @@ export const make = Effect.fn("BotWatches.make")(function* () {
   return {
     start,
     mailHistory,
+    prepareMailEdit,
+    saveMailEdit,
     configure,
     change,
     subscribe,

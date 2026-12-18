@@ -21,7 +21,6 @@ import {
   BotIcon,
   KanbanIcon,
   MessageSquareIcon,
-  BookOpenIcon,
   PlusIcon,
   RefreshCwIcon,
   RadioIcon,
@@ -44,7 +43,6 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { SidebarInset } from "../ui/sidebar";
 import { toastManager } from "../ui/toast";
 import { Badge } from "../ui/badge";
-import { Dialog, DialogHeader, DialogTitle, DialogPopup, DialogPanel } from "../ui/dialog";
 import { WatchDetails, useBotWatch } from "./WatchDetails";
 import { SlackWatchDetails } from "./SlackWatchDetails";
 import { BotFindings } from "./BotFindings";
@@ -114,6 +112,7 @@ export function BotsPage({
           supportsSlackSources={!!selected.serverConfig?.environment.capabilities.botSlackSources}
           supportsSlackChannels={!!selected.serverConfig?.environment.capabilities.botSlackChannels}
           supportsGmail={!!selected.serverConfig?.environment.capabilities.botGmailAccounts}
+          supportsEditing={!!selected.serverConfig?.environment.capabilities.botEditing}
         />
       ) : (
         <WorkspacePageContainer>
@@ -135,6 +134,7 @@ function BotLibrary({
   supportsSlackSources,
   supportsSlackChannels,
   supportsGmail,
+  supportsEditing,
   environmentId,
   botId,
 }: {
@@ -147,6 +147,7 @@ function BotLibrary({
   supportsSlackSources: boolean;
   supportsSlackChannels: boolean;
   supportsGmail: boolean;
+  supportsEditing: boolean;
   botId: string | undefined;
 }) {
   const gt = useGT();
@@ -179,6 +180,8 @@ function BotLibrary({
   const context = editing ? profiles.find((profile) => profile.id === editing.id) : null;
   const active = profiles.filter((bot) => !bot.archived);
   const archived = profiles.filter((bot) => bot.archived);
+  const editable =
+    supportsEditing && supportsGmail && supportsSlackSources && supportsSlackChannels;
   const selected = profiles.find((entry) => entry.id === botId);
   const bot = botId ? selected : active[0];
   const joined =
@@ -195,22 +198,28 @@ function BotLibrary({
     const result = await change({ environmentId, input });
     setSaving(false);
     if (result._tag === "Failure") {
-      if (isAtomCommandInterrupted(result)) return;
+      if (isAtomCommandInterrupted(result)) return gt`Could not save bot`;
       const failure = squashAtomCommandFailure(result);
-      if (input.type === "setSlack" || (input.type === "create" && input.slack)) {
-        return failure &&
-          typeof failure === "object" &&
-          "reason" in failure &&
-          failure.reason === "slack"
-          ? gt`Could not read Slack. Check the Codex connection and channel access.`
-          : String(failure);
+      if (input.type === "edit" || input.type === "setSlack" || input.type === "create") {
+        const reason =
+          failure && typeof failure === "object" && "reason" in failure
+            ? failure.reason
+            : undefined;
+        if (input.type === "edit" && reason === "scope") {
+          library.refresh();
+          return gt`The bot changed elsewhere. Reopen its details and try again.`;
+        }
+        if (reason === "gmail") return gt`Check the connection for the unavailable Gmail accounts.`;
+        if (reason === "slack")
+          return gt`Could not read Slack. Check the Codex connection and channel access.`;
+        return String(failure);
       }
       toastManager.add({
         type: "error",
         title: gt`Could not save bot`,
         description: String(failure),
       });
-      return;
+      return gt`Could not save bot`;
     }
     setEditor(null);
     library.refresh();
@@ -361,9 +370,10 @@ function BotLibrary({
                 bot={bot}
                 environmentId={environmentId}
                 threads={library.data.threads.filter((t) => t.botId === bot.id)}
-                edit={(instanceId) => setEditor({ id: bot.id, instanceId })}
+                supportsGmail={supportsGmail}
+                editable={editable}
                 saving={saving}
-                save={(input) => void save(input)}
+                save={save}
                 refresh={library.refresh}
               />
             ) : (
@@ -399,6 +409,7 @@ function BotLibrary({
           <BotEditor
             environmentId={environmentId}
             supportsGmail={supportsGmail}
+            editable={editable && !context}
             bot={context ?? null}
             drive={
               supportsDrive && context?.gmail && !context.archived
@@ -409,7 +420,7 @@ function BotLibrary({
                 : undefined
             }
             busy={saving}
-            onSave={(input) => void save(input)}
+            onSave={save}
             onClose={() => setEditor(null)}
           />
         )
@@ -458,7 +469,8 @@ function BotDetail({
   threads,
   saving,
   save,
-  edit,
+  editable,
+  supportsGmail,
   refresh,
 }: {
   environmentId: EnvironmentId;
@@ -469,9 +481,10 @@ function BotDetail({
   supportsSlackApps: boolean;
   configureSlack: (() => void) | undefined;
   threads: typeof BotList.Type.threads;
-  edit: (instanceId: ProviderInstanceId | undefined) => void;
+  editable: boolean;
+  supportsGmail: boolean;
   saving: boolean;
-  save: (input: typeof BotChange.Type) => void;
+  save: (input: typeof BotChange.Type) => Promise<string | undefined>;
   refresh: () => void;
 }) {
   const gt = useGT();
@@ -527,12 +540,13 @@ function BotDetail({
     .filter((t) => !t.issueUrl)
     .reverse()
     .slice(0, 5);
-  const editSlack = configureSlack
-    ? () => {
-        setDetails(false);
-        configureSlack();
-      }
-    : undefined;
+  const editSlack =
+    !editable && configureSlack
+      ? () => {
+          setDetails(false);
+          configureSlack();
+        }
+      : undefined;
   return (
     <div className="min-w-0 space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -593,50 +607,43 @@ function BotDetail({
         )
       )}
       {details && (
-        <Dialog open onOpenChange={setDetails}>
-          <DialogPopup className="max-w-2xl">
-            <DialogHeader>
-              <DialogTitle>
-                <T>Bot details</T>
-              </DialogTitle>
-            </DialogHeader>
-            <DialogPanel>
-              <div className="space-y-5 text-sm">
-                <section className="space-y-3">
+        <BotEditor
+          bot={bot}
+          busy={busy}
+          environmentId={environmentId}
+          editable={editable}
+          supportsGmail={supportsGmail}
+          onSave={save}
+          onClose={() => setDetails(false)}
+          drive={
+            supportsDrive && bot.gmail
+              ? {
+                  instanceId:
+                    typeof bot.gmail === "object"
+                      ? (bot.gmail.instanceId ?? model?.instanceId)
+                      : model?.instanceId,
+                  onSaved: refresh,
+                }
+              : undefined
+          }
+          details={{
+            watch,
+            slack,
+            issue: !!issue,
+            activity: (
+              <div className="space-y-4 text-sm">
+                <section className="space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="min-w-0 font-medium wrap-anywhere">{bot.name}</h3>
-                    <div className="flex flex-wrap gap-2">
-                      {supportsSlackApps && (
-                        <SlackAppButton
-                          environmentId={environmentId}
-                          bot={bot}
-                          canReview={!disabled}
-                          onReview={(topic) => openThread(true, undefined, topic)}
-                        />
-                      )}
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={busy}
-                        onClick={() => {
-                          setDetails(false);
-                          edit(
-                            typeof bot.gmail === "object"
-                              ? (bot.gmail.instanceId ?? model?.instanceId)
-                              : model?.instanceId,
-                          );
-                        }}
-                      >
-                        <BookOpenIcon />
-                        <T>Bot context</T>
-                      </Button>
-                    </div>
+                    {supportsSlackApps && (
+                      <SlackAppButton
+                        environmentId={environmentId}
+                        bot={bot}
+                        canReview={!disabled}
+                        onReview={(topic) => openThread(true, undefined, topic)}
+                      />
+                    )}
                   </div>
-                  {bot.purpose && (
-                    <p className="whitespace-pre-wrap text-muted-foreground wrap-anywhere">
-                      {bot.purpose}
-                    </p>
-                  )}
                   {(!bot.slack || configureSlack) && (
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       {picker ?? (
@@ -672,6 +679,7 @@ function BotDetail({
                     disabled={busy}
                     onChange={save}
                     onEdit={editSlack}
+                    editable={editable}
                   />
                 ) : editSlack ? (
                   <section className="flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-4">
@@ -725,9 +733,9 @@ function BotDetail({
                   </section>
                 )}
               </div>
-            </DialogPanel>
-          </DialogPopup>
-        </Dialog>
+            ),
+          }}
+        />
       )}
     </div>
   );

@@ -29,6 +29,7 @@ export type Candidate = typeof Candidate.Type;
 const Mailbox = Schema.Struct({
   address: BotGmailAddress,
   identity: Schema.String,
+  since: Schema.optionalKey(Schema.Number),
   through: Schema.Number,
   seen: Schema.Array(GmailMessageId),
   queue: Schema.Array(Candidate),
@@ -71,6 +72,10 @@ const Watch = Schema.Struct({
   ),
   pendingComparisons: Schema.optionalKey(Schema.Int),
   mail: Schema.Array(Mailbox),
+  // History files identify mailboxes by position. Never reuse a removed mailbox's number.
+  historySlots: Schema.optionalKey(
+    Schema.Struct({ next: Schema.Int, indices: Schema.Array(Schema.Int) }),
+  ),
   alerts: Schema.Array(
     Schema.Struct({ ...BotInsight.fields, reopenedAt: Schema.optionalKey(Schema.Number) }),
   ),
@@ -79,6 +84,31 @@ const Watch = Schema.Struct({
   ),
 });
 export type Watch = typeof Watch.Type;
+
+export function editMailboxes(
+  watch: Watch,
+  config: Extract<BotWatchConfig, { kind: "gmail" }>,
+  mail: readonly Mailbox[],
+): Watch {
+  let next = watch.historySlots?.next ?? watch.mail.length;
+  const indices = mail.map((box) => {
+    const previous = watch.mail.findIndex(
+      (entry) => entry.address === box.address && entry.identity === box.identity,
+    );
+    return previous < 0 ? next++ : (watch.historySlots?.indices[previous] ?? previous);
+  });
+  const retained = new Set(mail.map((box) => box.address));
+  return {
+    ...watch,
+    config,
+    mail,
+    historySlots: { next, indices },
+    ...(watch.uniiinc && { uniiinc: watch.uniiinc.filter((address) => retained.has(address)) }),
+    alerts: watch.alerts.filter((alert) =>
+      alert.evidence.every((source) => source.kind !== "gmail" || retained.has(source.address)),
+    ),
+  };
+}
 
 export function recordsMailInputs(watch: Watch) {
   return watch.config.kind === "gmail" && watch.recordInputs !== false;

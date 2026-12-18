@@ -237,6 +237,7 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   personalBots: Schema.optionalKey(Schema.Boolean),
   botThreadRuntimeMode: Schema.optionalKey(Schema.Boolean),
   botGmailAccounts: Schema.optionalKey(Schema.Boolean),
+  botEditing: Schema.optionalKey(Schema.Boolean),
   botSlackApps: Schema.optionalKey(Schema.Boolean),
   botDrive: Schema.optionalKey(Schema.Boolean),
   botSlackChannels: Schema.optionalKey(Schema.Boolean),

@@ -105,7 +105,17 @@ export const make = Effect.fn("MailHistory.make")(function* () {
           flag: "a",
           mode: 0o600,
         });
-      const row = { schema: 1, watchId: watch.watchId, botId: watch.botId, at, ...event };
+      const row = {
+        schema: 1,
+        watchId: watch.watchId,
+        botId: watch.botId,
+        at,
+        ...event,
+        ...("mailbox" in event &&
+          watch.historySlots && {
+            mailbox: watch.historySlots.indices[event.mailbox],
+          }),
+      };
       const model = watch.config.modelSelection.model;
       yield* append(
         event.type === "review" ? "reviews" : "events",
@@ -156,7 +166,8 @@ export const make = Effect.fn("MailHistory.make")(function* () {
           if (Option.isNone(decoded)) continue;
           const { watchId, botId, ...review } = decoded.value;
           if (watchId !== watch.watchId || botId !== watch.botId) continue;
-          reviews.push(review);
+          const mailbox = watch.historySlots?.indices.indexOf(review.mailbox) ?? review.mailbox;
+          if (watch.mail[mailbox]) reviews.push({ ...review, mailbox });
           if (reviews.length === 20) return reviews;
         }
       }

@@ -406,7 +406,11 @@ const fixture = Effect.fn("test.watches")(function* (comparison = false, drive?:
         }),
     })),
     Effect.provide(DesktopBrowserChannel.layer),
-    Effect.provideService(BotStore.BotRegistry, { ...bots, read: () => Effect.succeed(profiles) }),
+    Effect.provideService(BotStore.BotRegistry, {
+      ...bots,
+      read: () => Effect.succeed(profiles),
+      save: (data) => bots.save(data).pipe(Effect.andThen(reload)),
+    }),
     Effect.provideService(GitHubProjects.GitHubProjects, {
       observe: () => Stream.empty,
       detail: () => Effect.die("a watch cannot fetch private item discussions"),
@@ -443,6 +447,79 @@ const fixture = Effect.fn("test.watches")(function* (comparison = false, drive?:
 });
 
 describe("Opt-in bot watches", () => {
+  it.effect(
+    "keeps mail, history and threads scoped to the retained accounts across edits and restart",
+    () =>
+      Effect.gen(function* () {
+        const { bots, watches, read, make } = yield* fixture();
+        yield* watches.change({ ...start, config: { ...config, limit: 0 } });
+        const initial = yield* read("watching");
+        const ref = { botId: bot.id, watchId: initial.watchId };
+        yield* watches.change({ type: "review", ...ref });
+        const reviewed = yield* read("watching");
+        assert.equal(reviewed.pending, 1);
+        yield* TestClock.adjust("1 second");
+        const thread = {
+          botId: bot.id,
+          projectId: ProjectId.make("shop"),
+          threadId: ThreadId.make("question"),
+          revision: BotStore.scopeRevision(bot),
+        };
+        const edit = Effect.fn("test.edit")(function* (
+          previous: readonly [string, ...string[]],
+          accounts: readonly [string, ...string[]],
+        ) {
+          const original = yield* bots.read();
+          const before = original.profiles[0]!;
+          const after = { ...bot, gmail: { instanceId, accounts } };
+          const watch = { watchId: ref.watchId, previous, accounts };
+          const added = yield* watches.prepareMailEdit({
+            type: "edit",
+            botId: bot.id,
+            previous: before,
+            next: after,
+            watch,
+          });
+          const threads = BotStore.rebindThreads(original.threads, before, after);
+          yield* bots.write.withPermit(
+            watches.saveMailEdit(before, after, watch, added, original, {
+              ...original,
+              profiles: [after],
+              threads,
+            }),
+          );
+          return yield* read("watching");
+        });
+        yield* bots.save({ profiles: [bot], threads: [thread] });
+        const extra = "new@example.com";
+        const added = yield* edit([first, second], [first, second, extra]);
+        assert.equal(added.watchId, initial.watchId);
+        assert.equal(added.pending, 1);
+        assert.equal(added.details?.waiting, 1);
+        assert.equal(added.details?.tokens, 32);
+        const bound = yield* bots.binding(thread.threadId, thread.projectId, instanceId);
+        assert.notInclude(BotStore.botContext(bound), extra);
+        assert.isTrue(yield* Effect.isFailure(edit([first, second], [second])));
+        yield* watches.change({ type: "review", ...ref });
+        assert.equal((yield* read("watching")).pending, 2);
+        const kept = yield* edit([first, second, extra], [second, extra]);
+        assert.equal(kept.pending, 1);
+        const retained = kept.details?.alerts[0]?.evidence[0];
+        assert.equal(retained?.kind === "gmail" && retained.address, second);
+        const restarted = yield* make;
+        yield* restarted.start;
+        const saved = yield* read("watching", restarted);
+        assert.deepEqual(saved.details?.config.accounts, [second, extra]);
+        const history = yield* restarted.mailHistory(ref);
+        assert.deepEqual(
+          history.reviews.map((r) => r.mailbox),
+          [0],
+        );
+        assert.isTrue(
+          yield* Effect.isFailure(restarted.mailHistory({ ...ref, accounts: [first, second] })),
+        );
+      }).pipe(Effect.provide(layer)),
+  );
   it.effect("separates replay inputs from Gmail decisions and never exposes them to clients", () =>
     Effect.gen(function* () {
       const { watches, read, inputs, prompts } = yield* fixture();

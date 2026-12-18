@@ -476,23 +476,41 @@ export const BoardOpenInput = Schema.Struct({
   modelSelection: ModelSelection,
 });
 
-export const BotSources = Schema.Struct({
+// Keep old addresses byte-for-byte so the scope hashes of existing threads stay valid.
+const GmailSource = Schema.Union([
+  TrimmedNonEmptyString.check(
+    Schema.isMaxLength(254),
+    Schema.isPattern(/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/),
+  ),
+  Schema.Struct({ accounts: BotGmailAddresses, ...BotGmailInput.fields }),
+]);
+const BotFields = Schema.Struct({
   ...BotNotes,
   slack: Schema.optionalKey(SlackSource),
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(80)),
-  gmail: Schema.optionalKey(
-    // Keep old addresses byte-for-byte so the scope hashes of existing threads stay valid.
-    Schema.Union([
-      TrimmedNonEmptyString.check(
-        Schema.isMaxLength(254),
-        Schema.isPattern(/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/),
-      ),
-      Schema.Struct({ accounts: BotGmailAddresses, ...BotGmailInput.fields }),
-    ]),
-  ),
+  gmail: Schema.optionalKey(GmailSource),
+});
+export const BotSources = Schema.Struct({
+  ...BotFields.fields,
   githubProject: Schema.optionalKey(GitHubProjectUrl),
 });
 export type BotSources = typeof BotSources.Type;
+
+export function botFields({
+  name,
+  purpose,
+  memory,
+  gmail,
+  slack,
+}: BotSources): typeof BotFields.Type {
+  return {
+    name,
+    ...(purpose && { purpose }),
+    ...(memory && { memory }),
+    ...(gmail && { gmail }),
+    ...(slack && { slack }),
+  };
+}
 
 export const botGmailAddresses = (gmail: BotSources["gmail"]): readonly string[] =>
   typeof gmail === "string" ? [gmail] : (gmail?.accounts ?? []);
@@ -526,6 +544,21 @@ export const BotList = Schema.Struct({
   ),
 });
 
+const BotEdit = Schema.Struct({
+  type: Schema.Literal("edit"),
+  botId: BotId,
+  previous: BotFields,
+  next: BotFields,
+  watch: Schema.optionalKey(
+    Schema.Struct({
+      watchId: BotId,
+      previous: BotGmailAddresses,
+      accounts: Schema.NullOr(BotGmailAddresses),
+    }),
+  ),
+});
+export type BotEdit = typeof BotEdit.Type;
+
 export const BotChange = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("create"),
@@ -534,6 +567,7 @@ export const BotChange = Schema.Union([
   }),
   Schema.Struct({ type: Schema.Literal("archive"), botId: BotId, archived: Schema.Boolean }),
   Schema.Struct({ type: Schema.Literal("notes"), botId: BotId, ...BotNotes }),
+  BotEdit,
   Schema.Struct({ ...DriveChange, botId: BotId }),
   Schema.Struct({
     type: Schema.Literal("setSlack"),
@@ -705,7 +739,10 @@ export const BotWatchConfig = Schema.Union([
 ]);
 export type BotWatchConfig = typeof BotWatchConfig.Type;
 const WatchRef = { botId: BotId, watchId: BotId };
-export const BotMailHistoryInput = Schema.Struct(WatchRef);
+export const BotMailHistoryInput = Schema.Struct({
+  ...WatchRef,
+  accounts: Schema.optionalKey(Schema.Array(BotGmailAddress)),
+});
 const MailRef = {
   messageId: GmailMessageId,
   receivedAt: Schema.Int,

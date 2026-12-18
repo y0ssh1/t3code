@@ -1,5 +1,6 @@
 import {
   BotError,
+  botFields,
   botDocumentUrl,
   type BotEvidence,
   type BotGmailInput,
@@ -273,6 +274,7 @@ const make = Effect.gen(function* () {
         revision,
         commandId: _command,
         mailbox: _mailbox,
+        gmailScope: _gmailScope,
         slackAppTopic: _slackAppTopic,
         ...binding
       } = thread;
@@ -295,17 +297,20 @@ const make = Effect.gen(function* () {
     const profiles = threadId
       ? data.profiles
           .filter((entry) => entry.id === threads[0]?.botId)
-          .map(({ id, name, gmail, archived, slack }) => ({
-            id,
-            name,
-            ...(gmail &&
-            !binding?.slackTopic &&
-            (!binding?.issueUrl || (!binding.insightTopic && !binding.boardId) || binding.mailbox)
-              ? { gmail: binding?.mailbox ?? gmail }
-              : {}),
-            ...(binding?.slackTopic && slack ? { slack } : {}),
-            ...(archived ? { archived } : {}),
-          }))
+          .map(({ id, name, gmail: source, archived, slack }) => {
+            const gmail = BotStore.threadGmail(source, binding);
+            return {
+              id,
+              name,
+              ...(gmail &&
+              !binding?.slackTopic &&
+              (!binding?.issueUrl || (!binding.insightTopic && !binding.boardId) || binding.mailbox)
+                ? { gmail }
+                : {}),
+              ...(binding?.slackTopic && slack ? { slack } : {}),
+              ...(archived ? { archived } : {}),
+            };
+          })
       : data.profiles.map((entry) => {
           const {
             gmailLinkId: _link,
@@ -320,27 +325,70 @@ const make = Effect.gen(function* () {
   const saveChange = Effect.fn("PersonalBots.saveChange")(function* (
     input: typeof BotChange.Type,
     verified?: Effect.Success<ReturnType<typeof checks.verify>>,
+    added: Effect.Success<ReturnType<typeof watches.prepareMailEdit>> = [],
   ) {
     const data = yield* store.read();
     const now = DateTime.toEpochMillis(yield* DateTime.now);
     if (input.type !== "create") {
       const current = data.profiles.find((bot) => bot.id === input.botId);
       if (!current) return yield* new BotError({ reason: "missing" });
+      const replacingSlack =
+        input.type === "setSlack" ||
+        (input.type === "edit" && BotStore.slackSourceChanged(current.slack, input.next.slack));
       let updated: BotStore.Profile;
       if (input.type === "archive") {
         updated = { ...current, archived: input.archived };
-      } else if (input.type === "setSlack") {
+      } else if (input.type === "setSlack" || input.type === "edit") {
+        const slack = input.type === "edit" ? input.next.slack : input.slack;
         if (
           current.archived ||
-          !Equal.equals(current.slack ?? null, input.previous) ||
-          (input.slack && !verified)
+          (replacingSlack && slack && !verified) ||
+          (input.type === "edit"
+            ? !Equal.equals(botFields(current), input.previous)
+            : !Equal.equals(current.slack ?? null, input.previous))
         )
           return yield* new BotError({ reason: "scope" });
-        updated = SlackMonitor.changeSource(
-          current,
-          input.slack && verified ? { ...verified, source: input.slack } : null,
-          now,
-        );
+        updated = replacingSlack
+          ? SlackMonitor.changeSource(
+              current,
+              slack && verified ? { ...verified, source: slack } : null,
+              now,
+            )
+          : current;
+        if (input.type === "edit") {
+          const {
+            purpose: _purpose,
+            memory: _memory,
+            gmail,
+            drive,
+            gmailLinkId,
+            ...rest
+          } = updated;
+          const next = input.next.gmail;
+          const pinned = typeof gmail === "object" ? gmail.instanceId : undefined;
+          if (
+            (next && pinned && (typeof next !== "object" || next.instanceId !== pinned)) ||
+            (gmailLinkId && next && !Equal.equals(gmail, next))
+          )
+            return yield* new BotError({ reason: "gmail" });
+          const addresses = botGmailAddresses(next);
+          const [first, ...others] =
+            drive?.accounts.filter((a) => addresses.includes(a.address)) ?? [];
+          if (
+            drive &&
+            first &&
+            typeof next === "object" &&
+            next.instanceId &&
+            next.instanceId !== drive.instanceId
+          )
+            return yield* new BotError({ reason: "drive" });
+          updated = {
+            ...rest,
+            ...input.next,
+            ...(gmailLinkId && next && { gmailLinkId }),
+            ...(drive && first && { drive: { ...drive, accounts: [first, ...others] } }),
+          };
+        }
       } else if (input.type === "drive") {
         const pinned = typeof current.gmail === "object" ? current.gmail.instanceId : undefined;
         if (
@@ -436,29 +484,28 @@ const make = Effect.gen(function* () {
         };
       }
       const profiles = data.profiles.map((bot) => (bot.id === current.id ? updated : bot));
-      let threads = data.threads;
-      if (input.type === "setSlack" && current.slack && updated.slackState) {
-        const revision = BotStore.scopeRevision(current, true);
-        const next = BotStore.scopeRevision(updated, true);
-        const retained = new Set(updated.slackState.alerts.map((alert) => alert.topic));
-        threads = threads.map((thread) =>
-          thread.botId === current.id &&
-          thread.revision === revision &&
-          thread.slackTopic &&
-          retained.has(thread.slackTopic)
-            ? { ...thread, revision: next }
-            : thread,
-        );
-      }
-      yield* store.save({ ...data, profiles, threads });
+      const threads =
+        input.type === "edit" || replacingSlack
+          ? BotStore.rebindThreads(data.threads, current, updated)
+          : data.threads;
+      const next = { ...data, profiles, threads };
+      const changingMail =
+        input.type === "edit" &&
+        (input.watch !== undefined || !Equal.equals(current.gmail, updated.gmail));
+      if (changingMail)
+        yield* watches.saveMailEdit(current, updated, input.watch, added, data, next);
+      else yield* store.save(next);
       if (input.type === "archive") {
         yield* slackApps.configure(updated);
         yield* watches.configure(updated);
       }
       if (input.type === "drive") yield* watches.configure(updated);
-      if (input.type === "setSlack") {
+      if (replacingSlack) {
         yield* monitor.configure(updated, "replace");
-        if (BotStore.scopeRevision(current, true) !== BotStore.scopeRevision(updated, true))
+        if (
+          !changingMail &&
+          BotStore.scopeRevision(current, true) !== BotStore.scopeRevision(updated, true)
+        )
           yield* watches.configure(updated, undefined, true);
       } else if (input.type !== "drive") {
         yield* monitor.configure(updated, input.type === "resolveSlack" ? "publish" : "start");
@@ -499,11 +546,30 @@ const make = Effect.gen(function* () {
   const change = Effect.fn("PersonalBots.change")(function* (input: typeof BotChange.Type) {
     if (input.type === "drive" && input.drive) yield* watches.verifyDrive(input.drive);
 
-    if (input.type === "create" && typeof input.gmail === "object" && input.gmail.instanceId) {
-      const { accounts } = yield* gmailAccounts({ instanceId: input.gmail.instanceId });
+    const gmail =
+      input.type === "edit" ? input.next.gmail : input.type === "create" ? input.gmail : undefined;
+    const previous = input.type === "edit" ? botGmailAddresses(input.previous.gmail) : [];
+    if (
+      typeof gmail === "object" &&
+      gmail.instanceId &&
+      gmail.accounts.some((a) => !previous.includes(a))
+    ) {
+      const { accounts } = yield* gmailAccounts({ instanceId: gmail.instanceId });
       const available = new Set(accounts.map(({ email }) => email.toLowerCase()));
-      if (input.gmail.accounts.some((address) => !available.has(address.toLowerCase())))
+      if (
+        gmail.accounts.some(
+          (address) => !previous.includes(address) && !available.has(address.toLowerCase()),
+        )
+      )
         return yield* new BotError({ reason: "gmail" });
+    }
+    if (input.type === "edit") {
+      const slack = input.next.slack;
+      const verified =
+        slack && BotStore.slackSourceChanged(input.previous.slack, slack)
+          ? yield* checks.verify(slack)
+          : undefined;
+      return yield* saveChange(input, verified, yield* watches.prepareMailEdit(input));
     }
     if ((input.type === "setSlack" || input.type === "create") && input.slack)
       return yield* saveChange(input, yield* checks.verify(input.slack));

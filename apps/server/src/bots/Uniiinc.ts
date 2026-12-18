@@ -385,7 +385,7 @@ export const make = Effect.fn("Uniiinc.make")(function* () {
       const inbox = yield* readCopies(
         reader,
         box,
-        watch.since,
+        box.since ?? watch.since,
         peers(account),
         now,
         previews,

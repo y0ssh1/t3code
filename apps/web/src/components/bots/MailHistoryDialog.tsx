@@ -38,7 +38,7 @@ export function MailHistoryDialog({
   const description = useId();
   const open = useOpenLink(null);
   const history = useEnvironmentQuery(
-    serverEnvironment.botMailHistory({ environmentId, input: { botId, watchId } }),
+    serverEnvironment.botMailHistory({ environmentId, input: { botId, watchId, accounts } }),
   );
   const clock = new Intl.DateTimeFormat(locale, {
     month: "short",

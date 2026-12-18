@@ -7,11 +7,12 @@ import {
   type SlackAlert,
 } from "@t3tools/contracts";
 import { T, useGT, useLocale } from "gt-react";
-import { ExternalLinkIcon, PauseIcon, PlayIcon, RefreshCwIcon } from "lucide-react";
+import { ExternalLinkIcon, RadioIcon } from "lucide-react";
 import { useOpenLink } from "~/browser/useOpenLink";
 import { FollowUps } from "./FollowUps";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { WatchActions } from "./WatchActions";
 import { ReviewLimitSelect } from "./ReviewLimitSelect";
 
 export function SlackWatchDetails({
@@ -20,8 +21,10 @@ export function SlackWatchDetails({
   disabled,
   onChange,
   onEdit,
+  editable,
 }: {
   bot: BotProfile;
+  editable: boolean;
   watch: SlackWatchStatus | undefined;
   disabled: boolean;
   onChange: (input: typeof BotChange.Type) => void;
@@ -41,7 +44,9 @@ export function SlackWatchDetails({
       ? gt`Mentions of me`
       : target === "direct"
         ? gt`Direct messages`
-        : targets.map(label).join(" · ");
+        : [label(targets[0] ?? ""), ...(targets.length > 1 ? [`+${targets.length - 1}`] : [])].join(
+            " ",
+          );
   const paused = watch ? watch.status === "paused" : !!bot.slackPaused;
   const failed =
     watch?.status === "unavailable" || watch?.status === "failed" || watch?.status === "scope";
@@ -70,85 +75,63 @@ export function SlackWatchDetails({
     <section className="min-w-0 space-y-4">
       <div className="space-y-3 border-t border-border/70 pt-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="min-w-0 space-y-1">
-            <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
-              <Badge
-                variant={
-                  paused ? "secondary" : failed || unavailable.length ? "warning" : "success"
-                }
-              >
-                {paused
-                  ? gt`Paused`
-                  : failed || unavailable.length
-                    ? gt`Needs attention`
-                    : watch?.status === "checking" || !watch
-                      ? gt`Checking…`
-                      : gt`Active`}
-              </Badge>
-              <span className="max-h-24 overflow-y-auto wrap-anywhere">
-                {["Slack", source].join(" · ")}
-              </span>
-            </div>
-            <div className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
-              {!paused && !review?.full && (
-                <span>
-                  {targets.length > 1 ? (
-                    gt`Checks channels in rotation`
-                  ) : (
-                    <T>Checks for new messages every minute</T>
-                  )}
-                </span>
-              )}
-              {watch?.checkedAt && (
-                <span>{gt`Last checked ${{ time: clock.format(Date.parse(watch.checkedAt)) }}`}</span>
-              )}
-              <span>{bot.slack?.modelSelection.model}</span>
-            </div>
+          <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
+            <RadioIcon className="size-4 text-muted-foreground" />
+            <T>Slack</T>
+            <Badge
+              variant={paused ? "secondary" : failed || unavailable.length ? "warning" : "success"}
+            >
+              {paused
+                ? gt`Paused`
+                : failed || unavailable.length
+                  ? gt`Needs attention`
+                  : watch?.status === "checking" || !watch
+                    ? gt`Checking…`
+                    : gt`Active`}
+            </Badge>
           </div>
-          <div className="flex flex-wrap gap-1">
+          <div className="flex flex-wrap gap-2">
             {onEdit && (
-              <Button variant="outline" size="sm" disabled={disabled} onClick={onEdit}>
+              <Button variant="outline" size="xs" disabled={disabled} onClick={onEdit}>
                 <T>Edit sources</T>
               </Button>
             )}
-            {!paused && (
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={disabled || watch?.status === "checking"}
-                title={gt`Review one batch with AI outside the automatic limit.`}
-                onClick={() => onChange({ type: "checkSlack", botId: bot.id })}
-              >
-                <RefreshCwIcon />
-                <T>Review now with AI</T>
-              </Button>
-            )}
-            <Button
-              variant="outline"
-              size="sm"
+            <WatchActions
+              source={gt`Slack`}
+              paused={paused}
               disabled={disabled}
-              onClick={() => onChange({ type: "pauseSlack", botId: bot.id, paused: !paused })}
-            >
-              {paused ? <PlayIcon /> : <PauseIcon />}
-              {paused ? gt`Resume` : gt`Pause`}
-            </Button>
+              canReview={watch?.status !== "checking"}
+              onReview={() => onChange({ type: "checkSlack", botId: bot.id })}
+              onPause={() => onChange({ type: "pauseSlack", botId: bot.id, paused: !paused })}
+            />
           </div>
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <p className="truncate text-xs text-muted-foreground">{source}</p>
+        <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground tabular-nums">
+          {watch?.checkedAt && (
+            <span>{gt`Last checked ${{ time: clock.format(Date.parse(watch.checkedAt)) }}`}</span>
+          )}
+          <span>{bot.slack?.modelSelection.model}</span>
+          {review && (
+            <>
+              <span>
+                {limit
+                  ? gt`${{ used: review.automatic }} of ${{ limit }} automatic reviews · 24h`
+                  : gt`Manual only`}
+              </span>
+              {review.tokens !== undefined && (
+                <span>{gt`${{ count: review.tokens.toLocaleString(locale) }} tokens`}</span>
+              )}
+            </>
+          )}
+        </div>
+        {!editable && (
           <ReviewLimitSelect
             value={limit}
             disabled={disabled || watch?.status === "checking"}
             onChange={(limit) => onChange({ type: "slackLimit", botId: bot.id, limit })}
           />
-          {review && (
-            <div className="flex flex-wrap gap-x-3 text-xs text-muted-foreground tabular-nums">
-              <span>{gt`Auto reviews in 24h · ${{ count: review.automatic }}`}</span>
-              {review.tokens !== undefined && (
-                <span>{gt`Tokens reported in 24h · ${{ count: review.tokens.toLocaleString(locale) }}`}</span>
-              )}
-            </div>
-          )}
-        </div>
+        )}
         {review && review.waiting > 0 && !paused && (
           <details className="text-xs text-muted-foreground">
             <summary className="cursor-pointer leading-relaxed hover:text-foreground">

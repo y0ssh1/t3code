@@ -1,7 +1,7 @@
 import { SlackChannelId, type EnvironmentId, type ProviderInstanceId } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
-import { ChevronDownIcon, HashIcon, LockKeyholeIcon, RefreshCwIcon } from "lucide-react";
+import { HashIcon, LockKeyholeIcon, RefreshCwIcon } from "lucide-react";
 import { useState } from "react";
 
 import { useEnvironmentQuery } from "~/state/query";
@@ -9,7 +9,7 @@ import { serverEnvironment } from "~/state/server";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { Input } from "../ui/input";
-import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { SourcePicker } from "./SourcePicker";
 import { Textarea } from "../ui/textarea";
 
 type Selected = readonly { id: string; label: string }[];
@@ -44,37 +44,47 @@ export function SlackChannelPicker({
   value,
   onChange,
   disabled,
+  showLabel = true,
 }: {
   environmentId: EnvironmentId;
   instanceId: ProviderInstanceId;
   value: SlackChannelDraft;
   onChange: (next: SlackChannelDraft) => void;
   disabled: boolean;
+  showLabel?: boolean;
 }) {
   const gt = useGT();
-  const [open, setOpen] = useState(false);
+  const [labels, setLabels] = useState<Selected>([]);
   const manual = typeof value === "string";
-  const selected = manual ? [] : value;
   const ids = channelIds(value);
   const invalid = !ids.every(isId);
   return (
-    <div className="grid min-w-0 gap-1.5">
-      <div className="flex items-center justify-between gap-2">
-        <label htmlFor="slack-channels">
-          {manual ? gt`Slack channel links or IDs` : gt`Slack channels`}
-        </label>
-        <Button
-          size="xs"
-          variant="ghost"
-          disabled={disabled}
-          onClick={() => {
-            setOpen(false);
-            onChange(manual ? ids.filter(isId).map((id) => ({ id, label: id })) : ids.join(", "));
-          }}
-        >
-          {manual ? gt`Choose channels` : gt`Enter manually`}
-        </Button>
-      </div>
+    <div
+      className={
+        showLabel || manual ? "flex min-w-0 basis-full flex-wrap items-center gap-2" : "contents"
+      }
+    >
+      {(manual || showLabel) && (
+        <div className="flex items-center justify-between gap-2">
+          <label htmlFor="slack-channels">
+            {manual ? gt`Slack channel links or IDs` : gt`Slack channels`}
+          </label>
+          {manual && (
+            <Button
+              size="xs"
+              variant="ghost"
+              disabled={disabled || invalid}
+              onClick={() =>
+                onChange(
+                  ids.map((id) => labels.find((item) => item.id === id) ?? { id, label: id }),
+                )
+              }
+            >
+              <T>Choose channels</T>
+            </Button>
+          )}
+        </div>
+      )}
       {manual ? (
         <Textarea
           id="slack-channels"
@@ -86,52 +96,30 @@ export function SlackChannelPicker({
           onChange={(event) => onChange(event.target.value)}
         />
       ) : (
-        <Popover open={open} onOpenChange={setOpen}>
-          <PopoverTrigger
-            render={<Button variant="outline" id="slack-channels" disabled={disabled} />}
-          >
-            <HashIcon />
-            <span className="min-w-0 flex-1 truncate text-left">
-              {selected[0]?.label.replace(/^#/, "") ?? gt`Choose channels`}
-            </span>
-            {selected.length > 1 && <span>+{selected.length - 1}</span>}
-            <ChevronDownIcon />
-          </PopoverTrigger>
-          <PopoverPopup
-            padding="compact"
-            align="start"
-            className="w-(--anchor-width)"
-            aria-label={gt`Slack channels`}
-          >
+        <SourcePicker
+          id="slack-channels"
+          label={gt`Slack channels`}
+          addLabel={gt`Add channel`}
+          selected={value}
+          disabled={disabled}
+          value={value}
+          onChange={onChange}
+          clear={() => []}
+          onManual={(draft) => {
+            setLabels(draft);
+            onChange(channelIds(draft).join(", "));
+          }}
+          onRemove={(id) => onChange(value.filter((item) => item.id !== id))}
+        >
+          {(draft, select) => (
             <JoinedChannels
               environmentId={environmentId}
               instanceId={instanceId}
-              selected={selected}
-              onChange={onChange}
+              selected={draft}
+              onChange={select}
             />
-            <div className="flex items-center justify-end gap-1 border-t pt-2">
-              <span aria-live="polite" className="flex-1 text-xs text-muted-foreground">
-                {gt`${{ count: selected.length }} selected`}
-              </span>
-              <Button
-                variant="ghost"
-                size="xs"
-                disabled={!selected.length}
-                onClick={() => onChange([])}
-              >
-                <T>Clear</T>
-              </Button>
-              <Button size="xs" onClick={() => setOpen(false)}>
-                <T>Done</T>
-              </Button>
-            </div>
-          </PopoverPopup>
-        </Popover>
-      )}
-      {selected.length > 1 && (
-        <p className="max-h-16 overflow-y-auto text-xs wrap-anywhere text-muted-foreground">
-          {selected.map(({ label }) => label).join(" · ")}
-        </p>
+          )}
+        </SourcePicker>
       )}
       {invalid && (
         <p role="alert" className="text-xs text-destructive">

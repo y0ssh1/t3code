@@ -332,7 +332,7 @@ const scanPage = Effect.fn("MailChecks.scanPage")(function* (
   items: MailHistory.Detection[],
   answered: Set<BotInsight>,
 ) {
-  const { since } = watch;
+  const since = box.since ?? watch.since;
   const open = new Map<string, OpenRequest>();
   let oldest = Infinity;
   for (const alert of watch.alerts) {
@@ -483,6 +483,7 @@ const scanPage = Effect.fn("MailChecks.scanPage")(function* (
   return {
     address: box.address,
     identity: box.identity,
+    ...(box.since !== undefined && { since: box.since }),
     through: next ? box.through : before,
     ...progress(),
     seen: [...seen].slice(-512),

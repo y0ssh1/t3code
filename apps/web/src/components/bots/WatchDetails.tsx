@@ -6,16 +6,7 @@ import {
 import { type BotProfile, type BotWatchCommand, type EnvironmentId } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, useLocale } from "gt-react";
-import {
-  HistoryIcon,
-  MailIcon,
-  MessageSquareIcon,
-  PauseIcon,
-  PlayIcon,
-  PlusIcon,
-  RadioIcon,
-  RefreshCwIcon,
-} from "lucide-react";
+import { HistoryIcon, MailIcon, MessageSquareIcon, PlusIcon, RadioIcon } from "lucide-react";
 import { useState } from "react";
 import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
@@ -34,6 +25,7 @@ import {
   DialogFooter,
 } from "../ui/dialog";
 import { useProjectGrant } from "./ProjectFeed";
+import { WatchActions } from "./WatchActions";
 import { WatchSetup } from "./WatchSetup";
 
 export function useBotWatch(
@@ -211,8 +203,15 @@ export function WatchDetails({
     <section className="min-w-0 space-y-4">
       <div className="space-y-3 border-t border-border/70 pt-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
-            {config.kind !== "project" && <MailIcon className="size-4" aria-label={gt`Gmail`} />}
+          <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-medium">
+            {config.kind === "project" ? (
+              gt`Project review`
+            ) : (
+              <>
+                <MailIcon className="size-4 text-muted-foreground" />
+                <T>Gmail</T>
+              </>
+            )}
             <Badge variant={paused || waiting ? "secondary" : issue ? "warning" : "success"}>
               {paused
                 ? gt`Paused`
@@ -224,9 +223,6 @@ export function WatchDetails({
                       ? gt`Checking…`
                       : gt`Active`}
             </Badge>
-            <span className="font-medium wrap-anywhere">
-              {config.kind === "project" ? gt`Project review` : config.accounts.join(" · ")}
-            </span>
           </div>
           <div className="flex flex-wrap gap-1">
             {supportsDrive && !bot.gmail && config.kind === "project" && (
@@ -239,32 +235,23 @@ export function WatchDetails({
                 disabled={busy}
               />
             )}
-            {!paused && (
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={disabledReview}
-                title={gt`Review one batch with AI outside the automatic limit.`}
-                onClick={() => void submit({ type: "review", ...ref })}
-              >
-                <RefreshCwIcon />
-                <T>Review now with AI</T>
-              </Button>
-            )}
-            <Button
-              size="sm"
-              variant="ghost"
+            <WatchActions
+              source={config.kind === "project" ? gt`Project review` : gt`Gmail`}
+              paused={paused}
               disabled={busy}
-              onClick={() => void submit({ type: "pause", ...ref, paused: !paused })}
-            >
-              {paused ? <PlayIcon /> : <PauseIcon />}
-              {paused ? gt`Resume` : gt`Pause`}
-            </Button>
-            <Button size="sm" variant="ghost" disabled={busy} onClick={() => show("stop")}>
-              <T>Stop watching</T>
-            </Button>
+              canReview={!disabledReview}
+              onReview={() => void submit({ type: "review", ...ref })}
+              onPause={() => void submit({ type: "pause", ...ref, paused: !paused })}
+              onStop={() => show("stop")}
+            />
           </div>
         </div>
+        {config.kind === "gmail" && (
+          <p className="truncate text-xs text-muted-foreground">
+            {config.accounts[0]}
+            {config.accounts.length > 1 && ` +${config.accounts.length - 1}`}
+          </p>
+        )}
         {config.kind === "project" && (
           <div className="space-y-1 text-xs text-muted-foreground wrap-anywhere">
             {config.projects.length > 0 && (
