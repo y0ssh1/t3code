@@ -756,6 +756,12 @@ export const BotWatchCommand = Schema.Union([
   Schema.Struct({ type: Schema.Literal("pause"), ...WatchRef, paused: Schema.Boolean }),
   Schema.Struct({ type: Schema.Literal("review"), ...WatchRef }),
   Schema.Struct({ type: Schema.Literal("recordInputs"), ...WatchRef, enabled: Schema.Boolean }),
+  Schema.Struct({
+    type: Schema.Literal("uniiinc"),
+    ...WatchRef,
+    address: BotGmailAddress,
+    enabled: Schema.Boolean,
+  }),
   Schema.Struct({ ...DriveChange, ...WatchRef }),
   Schema.Struct({ type: Schema.Literal("cancelFollowUp"), ...WatchRef, id: Digest }),
   Schema.Struct({
@@ -799,6 +805,14 @@ export const BotWatchStatus = Schema.Struct({
       followUps,
       waiting: Schema.Int,
       recordInputs: Schema.optionalKey(Schema.Boolean),
+      uniiinc: Schema.optionalKey(
+        Schema.Array(
+          Schema.Struct({
+            address: BotGmailAddress,
+            status: Schema.Literals(["off", "signIn", "active", "unavailable"]),
+          }),
+        ),
+      ),
       full: Schema.Boolean,
       automatic: Schema.Int,
       tokens: Schema.Int,

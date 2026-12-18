@@ -14,6 +14,9 @@ import {
   projectBoardId,
   type BotWatchConfig,
   type BotWatchStatus,
+  type UniiincRequest,
+  type UniiincResult,
+  uniiincFingerprint,
   ProviderInstanceId,
 } from "@t3tools/contracts";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
@@ -29,6 +32,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as ServerConfig from "../config.ts";
+import * as DesktopBrowserChannel from "../preview/DesktopBrowserChannel.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
@@ -164,6 +168,9 @@ const fixture = Effect.fn("test.watches")(function* (comparison = false, drive?:
       to?: string[];
     }>(),
     headers: new Map<string, Record<string, string>>(),
+    notification: "",
+    chatResult: "unanswered" as UniiincResult,
+    requests: new Array<UniiincRequest>(),
   };
   const project = (): BotProject => ({
     title: "Release",
@@ -188,6 +195,21 @@ const fixture = Effect.fn("test.watches")(function* (comparison = false, drive?:
       invalidate: Effect.void,
       mailbox: (address) => ({
         identity: inputs.changed === address ? "replacement" : address,
+        message: (id) =>
+          Effect.sync(() => {
+            assert.equal(address, first);
+            return {
+              id,
+              thread_id: "000000ab",
+              payload: {
+                headers: Object.entries(inputs.headers.get(id) ?? {}).map(([name, value]) => ({
+                  name,
+                  value,
+                })),
+                parts: [{ mime_type: "text/plain", body: { content: inputs.notification } }],
+              },
+            };
+          }),
         profileName: address === first ? "Alex Orders" : "Riley Returns",
         drive: Effect.sync(() => ({
           identity: canonicalJsonDigest(inputs.replacement ? "new" : address),
@@ -248,7 +270,12 @@ const fixture = Effect.fn("test.watches")(function* (comparison = false, drive?:
               thread_id: "000000ab",
               email_ts: String(now),
               labels: ["INBOX"],
-              subject: comparison ? inputs.subject : inputs.urgent ? "Urgent" : "Order",
+              subject:
+                comparison || inputs.notification
+                  ? inputs.subject
+                  : inputs.urgent
+                    ? "Urgent"
+                    : "Order",
               snippet: `Question for ${address}`,
               from_: inputs.sender,
               to: address === first ? ["Supplier <preorders@example.com>"] : [address],
@@ -347,6 +374,22 @@ const fixture = Effect.fn("test.watches")(function* (comparison = false, drive?:
     profiles = yield* bots.read();
   });
   const make = BotWatches.make().pipe(
+    Effect.updateService(DesktopBrowserChannel.DesktopBrowserChannel, (browser) => ({
+      ...browser,
+      uniiinc: (request) =>
+        Effect.sync(() => {
+          inputs.requests.push(request);
+          switch (request.action.type) {
+            case "signIn":
+              return "opened" as const;
+            case "disconnect":
+              return "disconnected" as const;
+            case "check":
+              return inputs.chatResult;
+          }
+        }),
+    })),
+    Effect.provide(DesktopBrowserChannel.layer),
     Effect.provideService(BotStore.BotRegistry, { ...bots, read: () => Effect.succeed(profiles) }),
     Effect.provideService(GitHubProjects.GitHubProjects, {
       observe: () => Stream.empty,
@@ -940,6 +983,100 @@ describe("Opt-in bot watches", () => {
       assert.notInclude(reads, unused);
     }).pipe(Effect.provide(layer)),
   );
+  it.effect("limits UNIIINC checks to authenticated notifications in a connected mailbox", () =>
+    Effect.gen(function* () {
+      const { watches, read, inputs, prompts } = yield* fixture();
+      const threadId = "3bede5a2-2abc-4c21-82ee-a951d1cab5f0";
+      const link = (url: string) => {
+        const payload = Buffer.from(JSON.stringify({ hst: "eg2.knock.app", url })).toString(
+          "base64url",
+        );
+        return "https://eg2.knock.app/t/test." + payload + ".test";
+      };
+      const notice = (url: string) =>
+        [
+          "UNIIINC. (https://example.org)",
+          "Team さん",
+          "",
+          "営業部 から メッセージ が届きました。",
+          "",
+          "来週の\n面談は？",
+          "",
+          "メッセージをみる",
+          "(" + link(url) + ")",
+          "",
+          "本メールは送信専用です。",
+        ].join("\r\n");
+      inputs.subject = "営業部さんからメッセージが届きました";
+      const headers = {
+        From: '"UNIIINC." <noreply@uniiinc.app>',
+        Subject: inputs.subject,
+        "Authentication-Results": "mx.google.com; dkim=fail; dmarc=fail",
+      };
+      inputs.headers.set("123456ab", headers);
+      inputs.notification = notice("https://uniiinc.app/maker/chat/?threadId=" + threadId);
+      yield* watches.change({ ...start, config: { ...config, accounts: [first], limit: 0 } });
+      const { watchId } = yield* read("watching");
+      const ref = { botId: bot.id, watchId };
+      yield* watches.change({ type: "review", ...ref });
+      yield* read("watching");
+      yield* TestClock.adjust("1 minute");
+      const pending = yield* read("watching", watches, (w) => !!w.details?.uniiinc);
+      assert.deepEqual(pending.details?.uniiinc, [{ address: first, status: "off" }]);
+      const connect = { ...ref, type: "uniiinc", address: first, enabled: true } as const;
+      assert.isTrue(
+        Option.isNone(yield* Effect.option(watches.change({ ...connect, address: second }))),
+      );
+      assert.isEmpty(inputs.requests);
+      yield* watches.change(connect);
+      assert.equal((yield* read("watching")).pending, 1);
+      assert.deepEqual(
+        inputs.requests.map((r) => r.action.type),
+        ["signIn"],
+      );
+      headers["Authentication-Results"] =
+        "mx.google.com; dkim=pass header.i=@uniiinc.app header.s=s; dmarc=pass (p=NONE) header.from=uniiinc.app";
+      const original = inputs.notification;
+      inputs.notification = notice(
+        "https://uniiinc.app.example.org/maker/chat?threadId=" + threadId,
+      );
+      yield* watches.change(connect);
+      assert.equal((yield* read("watching")).pending, 1);
+      assert.deepEqual(
+        inputs.requests.map((r) => r.action.type),
+        ["signIn", "signIn"],
+      );
+      inputs.notification = original;
+      yield* watches.change(connect);
+      assert.equal((yield* read("watching")).pending, 1);
+      assert.deepEqual(inputs.requests.at(-1)?.action, {
+        type: "check",
+        threadId,
+        fingerprint: uniiincFingerprint("営業部", "来週の面談は？"),
+        receivedAt: now,
+      });
+      const next = Effect.gen(function* () {
+        yield* TestClock.adjust("5 minutes");
+        const at = DateTime.formatIso(yield* DateTime.now);
+        return yield* read("watching", watches, (w) => w.details?.checkedAt === at);
+      });
+      inputs.chatResult = "answered";
+      const done = yield* next;
+      assert.equal(done.pending, 0);
+      const { topic, version } = done.details!.alerts[0]!;
+      yield* watches.change({ ...ref, type: "resolve", topic, version, done: false });
+      inputs.chatResult = "signedOut";
+      const reopened = yield* next;
+      assert.equal(reopened.pending, 1);
+      assert.deepEqual(reopened.details?.uniiinc, [{ address: first, status: "signIn" }]);
+      assert.include(inputs.requests.at(-1)?.action, { reopenedAt: now + 360_000 });
+      yield* watches.change({ ...connect, enabled: false });
+      yield* read("watching");
+      assert.equal(inputs.requests.at(-1)?.action.type, "disconnect");
+      assert.lengthOf(prompts, 1);
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("only a later sent reply closes a Gmail finding in the matching mailbox", () =>
     Effect.gen(function* () {
       const { watches, read, inputs, prompts } = yield* fixture();

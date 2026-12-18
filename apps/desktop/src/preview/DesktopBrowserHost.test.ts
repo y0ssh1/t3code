@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { DesktopBrowserEvent } from "@t3tools/contracts";
+import { DesktopBrowserEvent, uniiincFingerprint } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -10,6 +10,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as NodeEvents from "node:events";
 
 import * as DesktopBrowserHost from "./DesktopBrowserHost.ts";
+import { replyStatus } from "./UniiincChat.ts";
 
 const decodeEvent = Schema.decodeUnknownSync(Schema.fromJsonString(DesktopBrowserEvent));
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
@@ -262,6 +263,35 @@ const watchViewerSizes = (host: DesktopBrowserHost.DesktopBrowserHost["Service"]
   });
 
 describe("DesktopBrowserHost", () => {
+  it("requires a subsequent outgoing message for the exact UNIIINC request, even across New Year", () => {
+    const sender = "営業部";
+    const check = {
+      type: "check" as const,
+      threadId: "3bede5a2-2abc-4c21-82ee-a951d1cab5f0",
+      fingerprint: uniiincFingerprint(sender, "来週の　面談は？"),
+      receivedAt: Date.parse("2026-12-31T23:58:44+09:00"),
+    };
+    const request = { side: "left", time: "12/31 23:58", message: "来週の\n面談は？" };
+    const reply = { side: "right", time: "01/01 00:01", message: "金曜日でお願いします" };
+    const now = Date.parse("2027-01-01T00:10:00+09:00");
+    const result = (rows: (typeof request)[], reopenedAt?: number) =>
+      replyStatus(
+        { ...check, ...(reopenedAt !== undefined && { reopenedAt }) },
+        { sender, rows },
+        now,
+      );
+    expect(result([request, reply])).toBe("answered");
+    expect(result([reply, request])).toBe("unanswered");
+    expect(result([request, { ...reply, side: "left" }, reply])).toBe("unanswered");
+    expect(result([request, { ...reply, side: "other" }, reply])).toBe("unanswered");
+    expect(result([{ ...request, message: "別の依頼" }, reply])).toBe("unavailable");
+    expect(result([request, request, reply])).toBe("unavailable");
+    expect(result([request, reply], now - 60_000)).toBe("unanswered");
+    expect(result([request, reply, { ...reply, time: "01/01 00:10" }], now - 60_000)).toBe(
+      "answered",
+    );
+  });
+
   it.effect("announces tabs already attached to a backend that starts later", () =>
     Effect.gen(function* () {
       const host = yield* makeDrawnHost;

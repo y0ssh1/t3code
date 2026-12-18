@@ -56,6 +56,7 @@ const Watch = Schema.Struct({
   drive: Schema.optionalKey(BotDrive),
   paused: Schema.Boolean,
   recordInputs: Schema.optionalKey(Schema.Boolean),
+  uniiinc: Schema.optionalKey(Schema.Array(BotGmailAddress)),
   since: Schema.Number,
   checked: Schema.Number,
   compared: Schema.optionalKey(

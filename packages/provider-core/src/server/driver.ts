@@ -89,6 +89,7 @@ export interface ProviderInstance {
             readonly profileName?: string;
             readonly search: (query: string, page?: string) => Effect.Effect<unknown, BotError>;
             readonly metadata: (messageId: string) => Effect.Effect<unknown, BotError>;
+            readonly message?: (messageId: string) => Effect.Effect<unknown, BotError>;
             readonly drive?: Effect.Effect<
               | {
                   readonly identity: string;

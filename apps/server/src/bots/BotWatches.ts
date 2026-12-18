@@ -29,6 +29,7 @@ import * as FiberMap from "effect/FiberMap";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
+import * as DesktopBrowserChannel from "../preview/DesktopBrowserChannel.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as BotStore from "./BotStore.ts";
@@ -38,6 +39,7 @@ import * as ProjectChecks from "./ProjectChecks.ts";
 import * as MailChecks from "./MailChecks.ts";
 import * as MailHistory from "./MailHistory.ts";
 import * as LinkedDocs from "./LinkedDocs.ts";
+import * as Uniiinc from "./Uniiinc.ts";
 import * as WatchState from "./WatchState.ts";
 
 type Watch = WatchState.Watch;
@@ -60,6 +62,7 @@ export const make = Effect.fn("BotWatches.make")(function* () {
   const reviewConfig = yield* BotStore.makeReviewConfig();
   const disk = yield* WatchState.make();
   const history = yield* MailHistory.make();
+  const chats = yield* Uniiinc.make();
   const uuid = (yield* SecureRandom.SecureRandom).uuidV4().pipe(Effect.orDie);
   const workers = yield* FiberMap.make<string>();
   const slots = yield* Semaphore.make(2);
@@ -93,6 +96,7 @@ export const make = Effect.fn("BotWatches.make")(function* () {
     const usage = WatchState.budget(w, now);
     const feed = feeds.get(w.watchId);
     const pending = w.alerts.filter((a) => !a.done);
+    const uniiinc = chats.details(w);
     yield* SubscriptionRef.update(state, (all) => {
       const idx = all.findIndex((s) => s.watchId === w.watchId);
       const item: BotWatchStatus = {
@@ -109,6 +113,7 @@ export const make = Effect.fn("BotWatches.make")(function* () {
         latest: pending[0]?.at ?? null,
         details: {
           config: w.config,
+          ...(uniiinc?.length && { uniiinc }),
           ...(w.drive ? { drive: w.drive } : {}),
           driveUnavailable: [...(driveErrors.get(w.watchId) ?? [])],
           ...(feed
@@ -361,6 +366,7 @@ export const make = Effect.fn("BotWatches.make")(function* () {
         const blocked: string[] = [];
         const records: { event: MailHistory.Event; replay?: MailHistory.Replay | undefined }[] = [];
         let answered: ReadonlySet<BotInsight> | undefined;
+        let chatReply: BotInsight | undefined;
         const unavailableDocs = driveErrors.get(watch.watchId) ?? new Set<string>();
         driveErrors.set(watch.watchId, unavailableDocs);
         const save = Effect.fn("BotWatches.checkpoint")(function* (
@@ -379,6 +385,7 @@ export const make = Effect.fn("BotWatches.make")(function* () {
             profile.purpose !== latest.profile.purpose ||
             profile.memory !== latest.profile.memory ||
             !Equal.equals(profile.drive, latest.profile.drive) ||
+            !Equal.equals(watch.uniiinc, latest.current.uniiinc) ||
             !Equal.equals(watch.drive, latest.current.drive)
           )
             return yield* stale();
@@ -396,7 +403,7 @@ export const make = Effect.fn("BotWatches.make")(function* () {
                       type: "handled",
                       topic: a.topic,
                       version: a.version,
-                      reason: "sent",
+                      reason: chatReply === a ? "uniiinc" : "sent",
                     },
                   });
                   return { ...a, done: true };
@@ -465,6 +472,8 @@ export const make = Effect.fn("BotWatches.make")(function* () {
         previews.set(watch.watchId, preview);
         const scan = yield* MailChecks.collect(gmail, watch, now, preview);
         const { mail, unavailable: missing, scans } = scan;
+        chatReply = yield* chats.scan(watch, gmail, missing, scan.answered, now);
+        if (chatReply) scan.answered.add(chatReply);
         answered = scan.answered;
         for (const event of scans) records.push({ event });
         blocked.push(...missing);
@@ -716,6 +725,24 @@ export const make = Effect.fn("BotWatches.make")(function* () {
         const watch = watches.get(watchId);
         if (watch?.botId !== botId) return yield* stale();
         const profile = yield* profileFor(botId, watch.config);
+        if (input.type === "uniiinc") {
+          if (
+            watch.config.kind !== "gmail" ||
+            (input.enabled && (watch.paused || watch.scope !== watchScope(profile, watch.config)))
+          )
+            return yield* invalid();
+          const addresses = new Set(watch.uniiinc);
+          if (input.enabled) addresses.add(input.address);
+          else if (!addresses.delete(input.address)) return yield* invalid();
+          yield* FiberMap.remove(workers, watchId);
+          yield* chats
+            .change(watch, input.address, input.enabled)
+            .pipe(
+              Effect.andThen(persist(watchId, { ...watch, uniiinc: [...addresses] })),
+              Effect.ensuring(configureWatch(profile, watchId).pipe(Effect.ignore)),
+            );
+          return;
+        }
         if (input.type === "recordInputs") {
           if (
             watch.config.kind !== "gmail" ||
@@ -772,6 +799,8 @@ export const make = Effect.fn("BotWatches.make")(function* () {
         if (input.type === "stop") {
           yield* persist(watchId, undefined);
           yield* FiberMap.remove(workers, watchId);
+          for (const address of watch.uniiinc ?? [])
+            yield* chats.change(watch, address, false).pipe(Effect.ignore);
           yield* SubscriptionRef.update(state, (all) => all.filter((s) => s.watchId !== watchId));
           if (watch.config.kind === "gmail") yield* history.clear(watchId);
           return;
@@ -877,4 +906,6 @@ export class BotWatches extends Context.Service<
   BotWatches,
   Effect.Success<ReturnType<typeof make>>
 >()("t3/bots/BotWatches") {}
-export const layer = Layer.effect(BotWatches, make());
+export const layer = Layer.effect(BotWatches, make()).pipe(
+  Layer.provide(DesktopBrowserChannel.layer),
+);

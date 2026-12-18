@@ -17,6 +17,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import { createCdpRelayConnection, type CdpRelayConnection } from "./CdpRelay.ts";
+import { createUniiincWindow } from "./UniiincWindow.ts";
 import {
   type FrameDetachWatch,
   type PointerRoute,
@@ -251,6 +252,7 @@ export class DesktopBrowserHost extends Context.Service<
 >()("@t3tools/desktop/preview/DesktopBrowserHost") {}
 
 export const make = Effect.gen(function* () {
+  const chats = createUniiincWindow();
   const outbox = yield* PubSub.unbounded<DesktopBrowserEventType>();
   const pointers = yield* PubSub.sliding<{
     readonly key: DesktopBrowserTabKey;
@@ -1032,6 +1034,19 @@ export const make = Effect.gen(function* () {
     Effect.sync(() => {
       const command = decodeCommand(line);
       if (Option.isNone(command)) return;
+      if (command.value.type === "uniiinc") {
+        const request = command.value;
+        runFork(
+          chats
+            .request(request)
+            .pipe(
+              Effect.flatMap((result) =>
+                PubSub.publish(outbox, { type: "uniiinc", requestId: request.requestId, result }),
+              ),
+            ),
+        );
+        return;
+      }
       if (command.value.type === "turn") {
         if (command.value.active) agentTurns.add(command.value.threadId);
         else endAgentTurn(command.value.threadId);
@@ -1104,6 +1119,7 @@ export const make = Effect.gen(function* () {
       // The backend that asked for these sizes has gone.
       Stream.ensuring(
         Effect.sync(() => {
+          chats.close();
           for (const tab of tabs.values()) setViewerSize(tab, null);
         }),
       ),

@@ -333,6 +333,44 @@ export function WatchDetails({
             {details.driveUnavailable.join(", ")}
           </p>
         )}
+        {details.uniiinc?.map(({ address, status }) => (
+          <div key={address} className="flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0 flex-1 basis-60 space-y-1 text-xs wrap-anywhere">
+              <p className="font-medium">{gt`UNIIINC · ${{ address }}`}</p>
+              <p role="status" className="text-muted-foreground">
+                {status === "off"
+                  ? gt`Sign in on the desktop running this bot to check replies. Opening chats may mark them as read.`
+                  : status === "signIn"
+                    ? gt`Finish signing in on the desktop running this bot.`
+                    : status === "unavailable"
+                      ? gt`Couldn’t verify the conversation. The bot will try again.`
+                      : gt`A reply in the chat moves the request to Handled.`}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-1">
+              {status !== "active" && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy || paused || watch.status === "scope"}
+                  onClick={() => void submit({ type: "uniiinc", ...ref, address, enabled: true })}
+                >
+                  <T>Sign in to UNIIINC</T>
+                </Button>
+              )}
+              {status !== "off" && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() => void submit({ type: "uniiinc", ...ref, address, enabled: false })}
+                >
+                  <T>Disconnect</T>
+                </Button>
+              )}
+            </div>
+          </div>
+        ))}
         {details.full && (
           <p role="alert" className="text-xs text-muted-foreground">
             <T>A mailbox queue is full. Review waiting messages to continue checking it.</T>

@@ -1,6 +1,39 @@
 import * as Schema from "effect/Schema";
 
 import { TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { canonicalJsonDigest } from "./canonicalDigest.ts";
+
+const digest = Schema.String.check(Schema.isPattern(/^[0-9a-f]{16}$/));
+const requestId = Schema.String.check(Schema.isUUID());
+
+export const UniiincRequest = Schema.Struct({
+  profile: digest,
+  action: Schema.Union([
+    Schema.Struct({ type: Schema.Literals(["signIn", "disconnect"]) }),
+    Schema.Struct({
+      type: Schema.Literal("check"),
+      threadId: requestId,
+      fingerprint: digest,
+      receivedAt: Schema.Int,
+      reopenedAt: Schema.optionalKey(Schema.Int),
+    }),
+  ]),
+});
+export type UniiincRequest = typeof UniiincRequest.Type;
+export const UniiincResult = Schema.Literals([
+  "opened",
+  "disconnected",
+  "signedOut",
+  "unanswered",
+  "answered",
+  "unavailable",
+]);
+export type UniiincResult = typeof UniiincResult.Type;
+
+// The notification and chat render whitespace differently. No message text crosses the desktop pipe.
+export function uniiincFingerprint(sender: string, message: string) {
+  return canonicalJsonDigest([sender, message].map((s) => s.normalize("NFC").replace(/\s+/gu, "")));
+}
 
 const TabKey = {
   threadId: TrimmedNonEmptyString,
@@ -8,6 +41,7 @@ const TabKey = {
 };
 
 export const DesktopBrowserEvent = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("uniiinc"), requestId, result: UniiincResult }),
   Schema.Struct({ type: Schema.Literal("attached"), ...TabKey }),
   /** Its `<webview>` went away: closed, crashed, swapped, or devtools took the debugger. */
   Schema.Struct({ type: Schema.Literal("detached"), ...TabKey }),
@@ -29,6 +63,7 @@ export const DesktopBrowserEvent = Schema.Union([
 export type DesktopBrowserEvent = typeof DesktopBrowserEvent.Type;
 
 export const DesktopBrowserCommand = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("uniiinc"), requestId, ...UniiincRequest.fields }),
   Schema.Struct({ type: Schema.Literal("cdp"), ...TabKey, message: Schema.String }),
   Schema.Struct({ type: Schema.Literal("release"), ...TabKey }),
   Schema.Struct({

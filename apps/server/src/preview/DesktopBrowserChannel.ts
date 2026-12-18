@@ -7,8 +7,11 @@ import {
   DesktopBrowserEvent,
   type DesktopBrowserCommand as DesktopBrowserCommandType,
   type PreviewAutomationLoadError,
+  type UniiincRequest,
+  type UniiincResult,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -40,6 +43,7 @@ export class DesktopBrowserChannel extends Context.Service<
   DesktopBrowserChannel,
   {
     readonly available: boolean;
+    readonly uniiinc?: (request: UniiincRequest) => Effect.Effect<UniiincResult>;
     /** Subscribe before checking so concurrent attaches cannot be missed. */
     readonly awaitAttached: (key: DesktopTabKey, timeout: Duration.Input) => Effect.Effect<boolean>;
     readonly detached: Stream.Stream<DesktopTabKey>;
@@ -76,6 +80,7 @@ export const makeFromInput = Effect.fn("DesktopBrowserChannel.makeFromInput")(fu
   const shownReports = yield* PubSub.unbounded<string>();
   const loadFailures = new Map<string, PreviewAutomationLoadError>();
   const inbound = new Map<string, Queue.Queue<string>>();
+  const chatChecks = new Map<string, Deferred.Deferred<UniiincResult>>();
   const writeLock = yield* Semaphore.make(1);
 
   const command = (message: DesktopBrowserCommandType) =>
@@ -94,6 +99,10 @@ export const makeFromInput = Effect.fn("DesktopBrowserChannel.makeFromInput")(fu
     Stream.runForEach((decoded) => {
       if (Option.isNone(decoded)) return Effect.void;
       const event = decoded.value;
+      if (event.type === "uniiinc") {
+        const check = chatChecks.get(event.requestId);
+        return check ? Deferred.succeed(check, event.result) : Effect.void;
+      }
       const key = { threadId: event.threadId, tabId: event.tabId };
       const id = keyOf(key);
       switch (event.type) {
@@ -201,6 +210,17 @@ export const makeFromInput = Effect.fn("DesktopBrowserChannel.makeFromInput")(fu
 
   return DesktopBrowserChannel.of({
     available: true,
+    uniiinc: Effect.fn("DesktopBrowserChannel.uniiinc")(function* (request) {
+      const requestId = NodeCrypto.randomUUID();
+      const reply = yield* Deferred.make<UniiincResult>();
+      chatChecks.set(requestId, reply);
+      return yield* command({ type: "uniiinc", requestId, ...request }).pipe(
+        Effect.andThen(Deferred.await(reply)),
+        Effect.timeoutOption("18 seconds"),
+        Effect.map(Option.getOrElse(() => "unavailable" as const)),
+        Effect.ensuring(Effect.sync(() => chatChecks.delete(requestId))),
+      );
+    }),
     awaitAttached: Effect.fn("DesktopBrowserChannel.awaitAttached")(function (key, timeout) {
       return Effect.scoped(
         Effect.gen(function* () {

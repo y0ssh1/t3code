@@ -9,7 +9,9 @@ Select a bot to see Slack and Gmail requests together under **Needs attention**,
 
 Gmail replies in the original thread count automatically. In a different thread, T3 checks that you wrote to the original sender or the notification’s designated reply address. It looks for a direct reference to the original email, or a response that matches a single open request by case number or a specific subject. Writing to the same person about something else leaves the request open.
 
-If you replied only inside another service, Gmail may have no sent reply to check. Mark the notification handled yourself in that case.
+For UNIIINC message notifications, open **Bot details → Sign in to UNIIINC** on the desktop running the Gmail watch. Use the UNIIINC account that received the message. T3 keeps this login separate for each watched mailbox. Opening a chat can mark it read in UNIIINC.
+
+The bot checks open requests against the original chat. It looks for the sender, message and time from the notification, followed by a reply from your side. A proposal, an intervening incoming message or an expired login can leave a request open. Choose **Disconnect** to stop checking and clear that login. For other services without a sent email, mark the notification handled yourself.
 
 Reading a message or saving a draft leaves the request open. These checks run even with **Manual only** and use no AI reviews. A new request in the same conversation can appear again.
 

@@ -173,7 +173,10 @@ function fields(meta: typeof MessageMetadata.Type) {
   };
 }
 
-const readMetadata = Effect.fn("MailChecks.readMetadata")(function* (reader: Reader, id: string) {
+export const readMetadata = Effect.fn("MailChecks.readMetadata")(function* (
+  reader: Reader,
+  id: string,
+) {
   const meta = yield* decodeMetadata(yield* reader.metadata(id)).pipe(
     Effect.mapError(BotError.wrap("gmail")),
   );

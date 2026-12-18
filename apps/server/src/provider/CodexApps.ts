@@ -255,6 +255,7 @@ export const makeMail = Effect.fn("CodexApps.makeMail")(function* (launch: Launc
         const { link, profileName } = profile;
         return {
           identity: canonicalJsonDigest({ address: key, link }),
+          message: (messageId) => call(gmailRead, link, { message_id: messageId, format: "full" }),
           ...(profileName && { profileName }),
           drive: drive(key, link).pipe(Effect.onError(() => invalidate)),
           search: (query, page) =>
